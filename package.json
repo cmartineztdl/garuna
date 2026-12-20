@@ -1,0 +1,7 @@
+{
+  "name": "garuna-monorepo",
+  "private": true,
+  "license": "MIT",
+  "workspaces": ["packages/*"],
+  "engines": { "bun": ">=1.3" }
+}
