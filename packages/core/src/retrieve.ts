@@ -20,6 +20,8 @@ export interface RetrievalOptions {
   zMin: number;
   /** Score bonus per shared content word (max 2) between prompt and note (tuned for calibrated scoring). */
   lexWeight: number;
+  /** Prompts up to this many content words get the full word bonus; longer ones get proportionally less (0: always full). */
+  lexShort: number;
   /** Below this many candidates z-scores are unstable: fall back to `smallPoolMinScore`. */
   smallPool: number;
   smallPoolMinScore: number;
@@ -45,6 +47,7 @@ export const DEFAULT_RETRIEVAL: RetrievalOptions = {
   minScore: 0.78,
   zMin: 2.5,
   lexWeight: 1,
+  lexShort: 8,
   smallPool: 8,
   smallPoolMinScore: 0.8,
   maxInjectChars: 2000,
@@ -101,12 +104,35 @@ export async function retrieve(
 /** Content stems per indexed note; the index reuses note objects while they are unchanged. */
 const noteStems = new WeakMap<object, Set<string>>();
 
-async function retrieveText(
+/** One note's score for a prompt, with everything that went into it. */
+export interface Scored {
+  id: string;
+  scope: string;
+  body: string;
+  /** Cosine similarity of the prompt to the rule text or its closest example prompt. */
+  cos: number;
+  /** How far the prompt is above what this note scores on unrelated prompts (before bonuses). */
+  base: number;
+  /** Word stems the prompt and the note share. */
+  shared: string[];
+  /** Added for shared words and for project scope. */
+  bonus: number;
+  /** base + bonus: what is compared with `need`. */
+  z: number;
+  need: number;
+  pass: boolean;
+  /** Passed and made the final cut (close enough to the best one, within topK). */
+  chosen: boolean;
+}
+
+/** Scores every candidate. With `all`, notes under the cosine floor are scored too (for explaining, not for the hot path). */
+async function scoreText(
   prompt: string,
   scopes: string[],
   deps: { index: NoteIndex; embedder: Embedder },
   opts: RetrievalOptions,
-): Promise<Retrieved[]> {
+  all = false,
+): Promise<Scored[]> {
   const text = prompt.slice(0, opts.maxPromptChars);
   if (!text) return [];
   const [q] = await deps.embedder.embed([text], "query");
@@ -115,21 +141,26 @@ async function retrieveText(
   if (pool.length === 0) return [];
 
   const qStems = contentStems(text);
+  // A shared word says a lot in a short prompt ("run the tests with jest") and little in a
+  // long message, which shares an ordinary word ("change", "missing") with almost any rule.
+  // So the word bonus fades as the prompt grows past `lexShort` content words.
+  const fade = opts.lexShort > 0 ? Math.min(1, opts.lexShort / Math.max(1, qStems.size)) : 1;
   const boosts = (note: (typeof pool)[number]["note"]) => {
     let stems = noteStems.get(note);
     if (!stems) noteStems.set(note, (stems = contentStems(`${note.body} ${note.tags.join(" ")}`)));
-    const shared = [...stems].filter((w) => qStems.has(w)).length;
+    const shared = [...stems].filter((w) => qStems.has(w));
     const project = note.scope.startsWith("project:") ? opts.projectBoost : 0;
-    return { shared, bonus: opts.lexWeight * Math.min(shared, 2) + project };
+    return { shared, bonus: opts.lexWeight * Math.min(shared.length, 2) * fade + project };
   };
 
-  let scored: { id: string; scope: string; body: string; cos: number; z: number; pass: boolean }[];
+  let scored: Scored[];
   if (opts.scoring === "calibrated") {
     // Independent of the pool: a note passes on how far this prompt is above its own baseline.
     // Below the cosine floor a note can't pass, so its word bonus is never computed.
-    scored = pool.filter((p) => p.best >= opts.minScore).map(({ note, best, cal }) => {
-      const z = cal + boosts(note).bonus;
-      return { id: note.id, scope: note.scope, body: note.body, cos: best, z, pass: best >= opts.minScore && z >= opts.calMin };
+    scored = (all ? pool : pool.filter((p) => p.best >= opts.minScore)).map(({ note, best, cal }) => {
+      const { shared, bonus } = boosts(note);
+      const z = cal + bonus;
+      return { id: note.id, scope: note.scope, body: note.body, cos: best, base: cal, shared, bonus, z, need: opts.calMin, pass: best >= opts.minScore && z >= opts.calMin, chosen: false };
     });
   } else {
     const cos = pool.map((p) => p.best);
@@ -138,18 +169,39 @@ async function retrieveText(
     const small = pool.length < opts.smallPool;
     scored = pool.map(({ note, best }) => {
       const { shared, bonus } = boosts(note);
-      const z = (best - mean) / sd + bonus;
+      const base = (best - mean) / sd;
+      const z = base + bonus;
       // Small pools: z-scores are meaningless, so require a high cosine AND a shared word (or a very high cosine).
-      const pass = best >= opts.minScore && (small ? best >= opts.smallPoolMinScore && (shared > 0 || best >= 0.9) : z >= opts.zMin);
-      return { id: note.id, scope: note.scope, body: note.body, cos: best, z, pass };
+      const pass = best >= opts.minScore && (small ? best >= opts.smallPoolMinScore && (shared.length > 0 || best >= 0.9) : z >= opts.zMin);
+      return { id: note.id, scope: note.scope, body: note.body, cos: best, base, shared, bonus, z, need: opts.zMin, pass, chosen: false };
     });
   }
-  const passed = scored.filter((r) => r.pass).sort((a, b) => b.z - a.z);
+  scored.sort((a, b) => b.z - a.z);
+  const passed = scored.filter((r) => r.pass);
   const top = passed[0]?.z ?? 0;
-  return passed
-    .filter((r) => r.z >= top - opts.relMargin)
-    .slice(0, opts.topK)
-    .map(({ id, scope, body, cos }) => ({ id, scope, body, score: cos }));
+  for (const r of passed.filter((r) => r.z >= top - opts.relMargin).slice(0, opts.topK)) r.chosen = true;
+  return scored;
+}
+
+async function retrieveText(
+  prompt: string,
+  scopes: string[],
+  deps: { index: NoteIndex; embedder: Embedder },
+  opts: RetrievalOptions,
+): Promise<Retrieved[]> {
+  const scored = await scoreText(prompt, scopes, deps, opts);
+  return scored.filter((r) => r.chosen).map(({ id, scope, body, cos }) => ({ id, scope, body, score: cos }));
+}
+
+/** Why each note would or would not be injected for a prompt: the closest `limit` notes with their scores. */
+export async function explain(
+  prompt: string,
+  scopes: string[],
+  deps: { index: NoteIndex; embedder: Embedder },
+  opts: RetrievalOptions = DEFAULT_RETRIEVAL,
+  limit = 8,
+): Promise<Scored[]> {
+  return (await scoreText(prompt.trim(), scopes, deps, opts, true)).slice(0, limit);
 }
 
 /** Optional first line of the block, telling the model what the rules are. Measured by eval/adherence.ts. */

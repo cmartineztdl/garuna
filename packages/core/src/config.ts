@@ -43,6 +43,7 @@ export const ConfigSchema = z.object({
       minScore: z.number().default(DEFAULT_RETRIEVAL.minScore),
       zMin: z.number().default(DEFAULT_RETRIEVAL.zMin),
       lexWeight: z.number().default(DEFAULT_RETRIEVAL.lexWeight),
+      lexShort: z.number().min(0).default(DEFAULT_RETRIEVAL.lexShort),
       smallPool: z.number().int().default(DEFAULT_RETRIEVAL.smallPool),
       smallPoolMinScore: z.number().default(DEFAULT_RETRIEVAL.smallPoolMinScore),
       maxInjectChars: z.number().int().positive().default(DEFAULT_RETRIEVAL.maxInjectChars),

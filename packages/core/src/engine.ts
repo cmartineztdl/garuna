@@ -6,7 +6,7 @@ import { createLLM, fixedLanguage, type LLM } from "./extract";
 import { NoteIndex } from "./index-db";
 import { activate, addExamples, type LearnInput, type LearnResult, learn } from "./learn";
 import { isDenied } from "./privacy";
-import { formatBlock, inject } from "./retrieve";
+import { type Scored, explain, formatBlock, inject } from "./retrieve";
 import { isExpired, type Status } from "./note";
 import { Store, type StoredNote } from "./store";
 import { clearSuggestions, proposeCombined, type TidyResult, type Translation, tidy, translateNotes } from "./tidy";
@@ -95,6 +95,22 @@ export class Garuna {
       }
     }
     return block;
+  }
+
+  /** Why each of the closest rules would or would not be given for a prompt. Read-only: nothing is logged. */
+  async explain(input: { prompt: string; cwd: string; limit?: number }): Promise<Scored[]> {
+    if (isDenied(input.cwd, this.config.privacy.denylist)) return [];
+    await this.index.sync();
+    return explain(input.prompt, scopesFor(detectContext(input.cwd)), this, this.config.retrieval, input.limit);
+  }
+
+  /** How one note scores for a prompt, in its own scope. null: unknown, or loaded at session start instead of matched. */
+  async explainNote(prompt: string, id: string): Promise<Scored | null> {
+    const note = this.store.get(id);
+    if (!note) return null;
+    await this.index.sync();
+    const scopes = [...new Set(["global", note.meta.scope])];
+    return (await explain(prompt, scopes, this, this.config.retrieval, Number.POSITIVE_INFINITY)).find((r) => r.id === note.meta.id) ?? null;
   }
 
   /**

@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { BACKGROUND_PROMPTS } from "./background";
 import { NoteIndex } from "./index-db";
 import { NoteParseError, parseNote, serializeNote } from "./note";
-import { DEFAULT_RETRIEVAL, formatBlock, inject, retrieve } from "./retrieve";
+import { DEFAULT_RETRIEVAL, explain, formatBlock, inject, retrieve } from "./retrieve";
 import { Store } from "./store";
 import { FakeEmbedder, tempDir } from "./testing";
 
@@ -144,6 +144,30 @@ describe("index + retrieval", () => {
     await index.sync();
     const hits = await retrieve("indentation tabs", ["global", "project:acme/api"], { index, embedder }, opts);
     expect(hits.map((h) => h.id)).toEqual([p.meta.id, g.meta.id]);
+  });
+
+  test("explain: shared words count for less in a long prompt", async () => {
+    const { store, embedder, index } = setup();
+    const n = store.create({ body: "Do not change configuration you do not understand.", scope: "global" });
+    store.create({ body: "Commit messages follow conventional commits.", scope: "global" });
+    await index.sync();
+    const short = (await explain("change the configuration", ["global"], { index, embedder }, opts)).find((r) => r.id === n.meta.id)!;
+    expect(short.shared.sort()).toEqual(["chang", "confi"]);
+    expect(short.bonus).toBe(2); // full bonus: a short prompt
+    expect(short.z).toBeCloseTo(short.base + short.bonus);
+
+    const long = "the sidebar looks odd on my laptop and clicking cancel does nothing, also maybe let me change the label and the group of a card while editing";
+    const [row] = (await explain(long, ["global"], { index, embedder }, opts)).filter((r) => r.id === n.meta.id);
+    expect(row!.shared).toEqual(["chang"]);
+    expect(row!.bonus).toBeLessThan(0.6); // one ordinary word in a long message is not a reason
+    expect(row!.bonus).toBeGreaterThan(0);
+    // lexShort 0 keeps the old rule: a full point per word.
+    const old = (await explain(long, ["global"], { index, embedder }, { ...opts, lexShort: 0 })).find((r) => r.id === n.meta.id)!;
+    expect(old.bonus).toBe(1);
+    // explain marks exactly what retrieve returns.
+    const hits = await retrieve("change the configuration", ["global"], { index, embedder }, opts);
+    const marked = (await explain("change the configuration", ["global"], { index, embedder }, opts)).filter((r) => r.chosen).map((r) => r.id);
+    expect(marked).toEqual(hits.map((h) => h.id));
   });
 
   test("inject logs ids and scores but never the prompt", async () => {
