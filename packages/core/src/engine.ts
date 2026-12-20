@@ -1,12 +1,15 @@
+import { actionText, HOLD_NOTICE, holdsTool } from "./action";
 import { type Config, loadConfig } from "./config";
 import { detectContext, scopesFor } from "./context";
-import { type Embedder, LocalEmbedder } from "./embed";
-import { createLLM, type LLM } from "./extract";
+import { cosine, type Embedder, LocalEmbedder } from "./embed";
+import { createLLM, fixedLanguage, type LLM } from "./extract";
 import { NoteIndex } from "./index-db";
 import { activate, addExamples, type LearnInput, type LearnResult, learn } from "./learn";
 import { isDenied } from "./privacy";
 import { formatBlock, inject } from "./retrieve";
+import { isExpired, type Status } from "./note";
 import { Store, type StoredNote } from "./store";
+import { clearSuggestions, proposeCombined, type TidyResult, type Translation, tidy, translateNotes } from "./tidy";
 
 export const ALWAYS_TAG = "always";
 
@@ -20,6 +23,15 @@ export interface InjectInput {
    * context in the conversation (Claude Code); call resetSession after compaction.
    */
   dedupe?: boolean;
+}
+
+export interface ActionInput {
+  /** Tool name as the agent reports it ("Bash", "mcp__slack__send_message"). */
+  tool: string;
+  input: unknown;
+  cwd: string;
+  agent: string;
+  session?: string;
 }
 
 /** Small bounded map: per-session memory must not grow without limit in a long-lived server. */
@@ -40,6 +52,7 @@ export class Garuna {
   /** Per session, in memory only (never on disk): last topical prompt, and notes already injected. */
   private lastPrompt = new Bounded<string>();
   private injected = new Bounded<Set<string>>();
+  private alwaysLogged = new Bounded<boolean>();
 
   constructor(
     readonly config: Config,
@@ -60,15 +73,17 @@ export class Garuna {
   /** Returns the memory block for a prompt, or "" (denied dir, no hits). */
   async inject(input: InjectInput): Promise<string> {
     if (isDenied(input.cwd, this.config.privacy.denylist)) return "";
+    this.store.archiveExpired();
     await this.index.sync();
-    const scopes = scopesFor(detectContext(input.cwd));
+    const ctx = detectContext(input.cwd);
+    const scopes = scopesFor(ctx);
     const sid = input.session;
     const seen = sid && input.dedupe ? (this.injected.get(sid) ?? new Set<string>()) : undefined;
     const { block, items, usedPrev } = await inject(
       input.prompt,
       scopes,
       this,
-      { agent: input.agent, session: sid, prev: sid ? this.lastPrompt.get(sid) : undefined, exclude: seen },
+      { agent: input.agent, session: sid, prev: sid ? this.lastPrompt.get(sid) : undefined, exclude: seen, project: ctx.project },
       this.config.retrieval,
     );
     if (sid) {
@@ -82,6 +97,37 @@ export class Garuna {
     return block;
   }
 
+  /**
+   * Memory for an action the agent is about to take (a shell command, an MCP tool call). A rule
+   * matters most at the moment it applies, and the prompt often doesn't mention it ("tell the
+   * team we shipped" → a Slack message). A note is given once per session, shared with prompt
+   * injection. `hold`: the tool is one that should wait for the rules (`actions.hold`).
+   */
+  async injectAction(input: ActionInput): Promise<{ block: string; hold: boolean; notice: string }> {
+    const none = { block: "", hold: false, notice: "" };
+    if (!this.config.actions.enabled || isDenied(input.cwd, this.config.privacy.denylist)) return none;
+    const text = actionText(input.tool, input.input);
+    if (!text) return none;
+    this.store.archiveExpired();
+    await this.index.sync();
+    const sid = input.session;
+    const seen = sid ? (this.injected.get(sid) ?? new Set<string>()) : new Set<string>();
+    const ctx = detectContext(input.cwd);
+    const { block, items } = await inject(
+      text,
+      scopesFor(ctx),
+      this,
+      { agent: input.agent, session: sid, exclude: seen, via: "action", tool: input.tool.slice(0, 80), project: ctx.project },
+      { ...this.config.retrieval, calMin: this.config.actions.calMin, lexWeight: this.config.actions.lexWeight },
+    );
+    if (sid && items.length) {
+      for (const r of items) seen.add(r.id);
+      this.injected.set(sid, seen);
+    }
+    const hold = block !== "" && holdsTool(input.tool, this.config.actions.hold);
+    return { block, hold, notice: hold ? `${HOLD_NOTICE}\n${block}` : "" };
+  }
+
   /** Forget what this session was given (after compaction or /clear the agent no longer has it). */
   resetSession(session: string): void {
     this.injected.delete(session);
@@ -93,10 +139,16 @@ export class Garuna {
    * Topic-free preferences can't be found by prompt similarity, so they are loaded once
    * per session instead. Needs no embeddings, so it is fast enough for SessionStart.
    */
-  alwaysBlock(cwd: string): string {
+  alwaysBlock(cwd: string, who?: { agent: string; session?: string }): string {
     if (isDenied(cwd, this.config.privacy.denylist)) return "";
     const scopes = new Set(scopesFor(detectContext(cwd)));
-    const notes = this.store.list().notes.filter((n) => n.meta.status === "active" && n.meta.tags.includes(ALWAYS_TAG) && scopes.has(n.meta.scope));
+    const notes = this.store.list().notes.filter((n) => n.meta.status === "active" && n.meta.tags.includes(ALWAYS_TAG) && scopes.has(n.meta.scope) && !isExpired(n.meta));
+    // Logged once per session and process, so the dashboards can count always-rules too.
+    const key = `${who?.agent}:${who?.session}`;
+    if (who && notes.length && !this.alwaysLogged.has(key)) {
+      this.alwaysLogged.set(key, true);
+      this.store.log({ type: "injected", via: "session", agent: who.agent, session: who.session, hits: notes.map((n) => ({ id: n.meta.id, score: 1 })) });
+    }
     return formatBlock(
       notes.map((n) => ({ id: n.meta.id, scope: n.meta.scope, body: n.body, score: 1 })),
       this.config.retrieval.maxInjectChars,
@@ -120,8 +172,31 @@ export class Garuna {
     const prev = this.store.getState<{ turns: number }>(key)?.turns ?? 0;
     if (input.turns.length <= prev) return { skipped: "no new turns", lessons: [] };
     const res = await this.learn({ ...input, turns: input.turns.slice(Math.max(0, prev - 2)) });
-    this.store.setState(key, { turns: input.turns.length });
+    this.store.setState(key, { turns: input.turns.length, at: Date.now() });
     return res;
+  }
+
+  /** Whether this session was already learned from (to any point). */
+  learnedFrom(agent: string, session: string): boolean {
+    return this.store.getState(`cursor-${agent}-${session}`) !== null;
+  }
+
+  /** Upkeep of the whole memory; see tidy.ts. */
+  async tidy(opts: { dryRun?: boolean } = {}): Promise<TidyResult> {
+    await this.index.sync();
+    const res = await tidy({ store: this.store, index: this.index, embedder: this.embedder, llm: this.llm }, this.config, opts);
+    await this.index.sync();
+    return res;
+  }
+
+  /** Rewrites notes in other languages into `learn.language` (or the one given), in place. */
+  async translate(opts: { dryRun?: boolean; language?: string } = {}): Promise<{ language: string; changed: Translation[] }> {
+    const language = fixedLanguage(opts.language ?? this.config.learn.language);
+    if (!language) throw new Error('learn.language is "auto": name a language, e.g. `garuna translate --to English`');
+    if (!this.llm) throw new Error("translating needs the extractor model");
+    const changed = await translateNotes({ store: this.store, llm: this.llm }, language, { dryRun: opts.dryRun });
+    if (!opts.dryRun && changed.length) await this.index.sync();
+    return { language, changed };
   }
 
   /** Writes example prompts on active/inbox notes that have none (all of them, or up to `limit`). */
@@ -145,8 +220,95 @@ export class Garuna {
     return n;
   }
 
+  /** A draft of one rule in place of several that cover the same thing. Saves nothing. */
+  async proposeCombined(ids: string[]): Promise<string> {
+    if (!this.llm) throw new Error("proposing a rule needs the extractor model");
+    const notes = ids.map((id) => this.store.get(id) ?? fail(`note not found: ${id}`));
+    return proposeCombined(this.llm, notes.map((n) => n.body), this.config.learn.language);
+  }
+
+  /**
+   * Ends with one rule where there were several about the same thing: either one of them is
+   * kept and the others are put away (`keep`), or a new rule (`text`) replaces them all.
+   */
+  async combine(ids: string[], choice: { keep: string } | { text: string }): Promise<StoredNote> {
+    const notes = [...new Set(ids)].map((id) => this.store.get(id) ?? fail(`note not found: ${id}`));
+    if (notes.length < 2) throw new Error("two or more notes are needed");
+    let result: StoredNote;
+    if ("keep" in choice) {
+      result = notes.find((n) => n.meta.id === choice.keep) ?? fail("the note to keep is not one of them");
+      for (const n of notes) if (n.meta.id !== choice.keep) this.store.setStatus(n.meta.id, "archived", { reason: "another rule covers it", by: choice.keep });
+    } else {
+      const text = choice.text.trim();
+      if (text.length < 3) throw new Error("the rule is empty");
+      const first = notes[0]!;
+      result = this.store.create({
+        body: text,
+        scope: notes.every((n) => n.meta.scope === first.meta.scope) ? first.meta.scope : "global",
+        tags: [...new Set(notes.flatMap((n) => n.meta.tags))].slice(0, 6),
+        confidence: 1,
+        source: { agent: "dashboard", date: new Date().toISOString().slice(0, 10) },
+      });
+      const examples = [...new Set(notes.flatMap((n) => n.meta.examples ?? []))].slice(0, 6);
+      if (examples.length) this.store.update(result.meta.id, (d) => void (d.meta.examples = examples));
+      this.store.supersede(result.meta.id, notes.map((n) => n.meta.id));
+    }
+    clearSuggestions(this.store, notes.map((n) => n.meta.id));
+    await this.index.sync();
+    return this.store.get(result.meta.id)!;
+  }
+
+  /**
+   * Takes back a replacement (a merge, a rewording, a newer rule that superseded older ones):
+   * the notes it replaced become active again and the replacement is archived. Restoring one
+   * replaced note on its own would leave it active next to the rule that already contains it.
+   */
+  async undoReplace(id: string): Promise<{ restored: string[] }> {
+    const n = this.store.get(id);
+    if (!n) throw new Error(`note not found: ${id}`);
+    const restored = n.meta.supersedes.filter((old) => {
+      const o = this.store.get(old);
+      return o?.meta.status === "superseded" && o.meta.superseded_by === id;
+    });
+    if (!restored.length) throw new Error("this note replaced nothing that can be brought back");
+    for (const old of restored) {
+      this.store.update(old, (o) => {
+        o.meta.status = "active";
+        o.meta.superseded_by = null;
+      });
+      this.store.log({ type: "status", id: old, status: "active", reason: "replacement undone" });
+    }
+    this.store.update(id, (x) => void (x.meta.supersedes = x.meta.supersedes.filter((s) => !restored.includes(s))));
+    this.store.setStatus(id, "archived", { reason: "replacement undone" });
+    await this.index.sync();
+    return { restored };
+  }
+
+  /**
+   * How the active notes relate, for drawing memory as a map: two notes are linked when each is
+   * among the other's `k` closest, or when they are closer than `strong`. Embedding scores of
+   * unrelated rules sit high (around 0.88), so a plain threshold would link everything.
+   */
+  async links(opts: { k?: number; strong?: number; max?: number } = {}): Promise<{ a: string; b: string; score: number }[]> {
+    await this.index.sync();
+    const scopes = [...new Set(this.store.list().notes.map((n) => n.meta.scope))];
+    const notes = this.index.candidates(scopes, ["active"]).slice(0, opts.max ?? 400);
+    const k = opts.k ?? 3;
+    const strong = opts.strong ?? 0.9;
+    const near = notes.map((n, i) => notes.flatMap((m, j) => (i === j ? [] : [{ j, score: cosine(n.vector, m.vector) }])).sort((x, y) => y.score - x.score).slice(0, k));
+    const out: { a: string; b: string; score: number }[] = [];
+    near.forEach((list, i) => {
+      for (const { j, score } of list) {
+        const mutual = near[j]!.some((x) => x.j === i);
+        if ((mutual || score >= strong) && !out.some((l) => (l.a === notes[j]!.id && l.b === notes[i]!.id) || (l.a === notes[i]!.id && l.b === notes[j]!.id)))
+          out.push({ a: notes[i]!.id, b: notes[j]!.id, score: Math.round(score * 1000) / 1000 });
+      }
+    });
+    return out;
+  }
+
   /** Semantic search across every scope (for CLI / dashboard). */
-  async search(query: string, opts: { statuses?: ("active" | "inbox" | "superseded" | "rejected")[]; limit?: number } = {}) {
+  async search(query: string, opts: { statuses?: Status[]; limit?: number } = {}) {
     await this.index.sync();
     const [q] = await this.embedder.embed([query], "query");
     const all = this.store.list().notes.map((n) => n.meta.scope);
@@ -158,4 +320,8 @@ export class Garuna {
   close(): void {
     this.index.close();
   }
+}
+
+function fail(message: string): never {
+  throw new Error(message);
 }

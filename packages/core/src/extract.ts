@@ -2,34 +2,73 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import type { ProviderConfig } from "./config";
 
-export const EXTRACT_PROMPT_VERSION = "4";
+export const EXTRACT_PROMPT_VERSION = "6";
 
 export const EXTRACT_SYSTEM = `You maintain a long-term memory of a software developer's preferences and corrections, learned from their sessions with AI coding agents.
 
 Read the session transcript and extract LESSONS: durable, reusable rules the agent should follow in future sessions.
 
-Lines in square brackets are events, not speech: "[ran: …]", "[edited …]" and "[wrote …]" are the agent's actions; "[user rejected the tool call: …]" and "[user interrupted]" mean the user stopped what the agent was doing. A rejection or interruption is a strong sign of a correction: the lesson is what the user wanted instead (often in the text that follows), not the rejected action itself.
+Lines in square brackets are events, not speech: "[ran: …]", "[edited …]" and "[wrote …]" are the agent's actions; "[failed: …]" is the error an action ended with; "[user rejected the tool call: …]" and "[user interrupted]" mean the user stopped what the agent was doing. A rejection or interruption is a strong sign of a correction: the lesson is what the user wanted instead (often in the text that follows), not the rejected action itself.
 
 Extract ONLY when the USER:
 - corrected the agent ("no, use X", "don't do Y", "that's wrong because…", or by rejecting or interrupting an action and saying what to do instead),
 - stated a preference or convention ("I prefer…", "always…", "never…", "in this repo we…"),
-- had to repeat the same instruction.
+- had to repeat the same instruction,
+- explicitly approved a way of working as the one to keep ("perfect, always do it like this", "yes, that's how I want it from now on"). Plain thanks or "looks good" about one result is NOT approval of a rule.
 
 Do NOT extract:
 - one-off fixes, bug details, or task-specific instructions that won't recur,
-- anything the assistant said or decided on its own,
+- anything the assistant said or decided on its own (except DISCOVERIES, below),
 - facts about the code that the agent can read from the repo,
 - secrets, credentials, personal data, or customer data.
 
 Each lesson:
-- "text": one imperative, self-contained rule, max 3 sentences, understandable with no other context. Write it in the language the user used.
+- "text": one imperative, self-contained rule, max 3 sentences, understandable with no other context. {LANGUAGE}
 - "scope": "global" if it is a personal preference that applies everywhere; "lang:<language>" or "stack:<framework>" if it is about a language/framework in general; "project" if it only applies to this repository.
 - "tags": 1-4 short lowercase topic tags. If the lesson is a topic-free behaviour preference that applies to EVERY request regardless of the task — reply language, tone, answer length/verbosity, preamble, how to report progress — you MUST include the tag "always" (e.g. "Answer in two sentences without preamble." → tags ["communication","always"]). Never use "always" for coding rules.
 - "confidence": 0-1, how sure you are this is a durable rule the user wants remembered (explicit corrections ≥ 0.85; inferred preferences ≤ 0.7).
+- "expires_in_days": only when the user described a temporary circumstance that will stop being true ("CI is out of minutes this month", "the staging server is down until Friday"): the number of days it will probably hold (1-90). Omit it for everything else.
+{DISCOVERIES}
 
 Most sessions contain NO lessons. Returning {"lessons": []} is the correct, common answer.
 
-Respond with JSON only, no prose: {"lessons":[{"text":"…","scope":"…","tags":["…"],"confidence":0.0}]}`;
+Respond with JSON only, no prose: {"lessons":[{"text":"…","scope":"…","tags":["…"],"confidence":0.0}]} ("kind" and "expires_in_days" only when they apply).`;
+
+const DISCOVERIES_ON = `
+DISCOVERIES are a second, rarer kind of lesson: something the AGENT found out the hard way in this session that the next session would otherwise have to find out again. All of these must hold:
+- an action failed or a first approach turned out wrong ("[failed: …]", an error, a wasted detour), AND the session shows what worked instead;
+- the cause is a lasting property of this project, its tooling or an external service (not a typo, a flaky network, or a bug that is now fixed);
+- it cannot be read from the repository's files.
+Write it as an imperative rule that states the working approach and, briefly, why ("Publish to npm from an interactive terminal: two-factor approval can't complete in a non-interactive shell."). Add "kind": "discovery", scope "project" (or "stack:<x>" / "lang:<x>" when it is about the tool in general, never "global"), confidence ≤ 0.7. At most 2 per session. When unsure, leave it out.`;
+const DISCOVERIES_OFF = `Never extract something the agent found out on its own.`;
+
+/** "auto" (or nothing) keeps the user's language; anything else is the one language every rule is written in. */
+export const fixedLanguage = (language?: string): string | null => (!language || language.trim().toLowerCase() === "auto" ? null : language.trim());
+const KEEP_VERBATIM = "Keep commands, code, file names, product names and quoted text exactly as they are.";
+const languageLine = (language?: string) => {
+  const l = fixedLanguage(language);
+  return l ? `Write it in ${l}, whatever language the session is in. ${KEEP_VERBATIM}` : "Write it in the language the user used.";
+};
+
+export const extractSystem = (opts: { discoveries?: boolean; language?: string } = {}) =>
+  EXTRACT_SYSTEM.replace("{DISCOVERIES}", opts.discoveries === false ? DISCOVERIES_OFF : DISCOVERIES_ON).replace("{LANGUAGE}", languageLine(opts.language));
+
+export const TRANSLATE_SYSTEM = `You maintain a developer's long-term memory of rules for AI coding agents. Every rule must be written in {LANGUAGE}.
+
+For each numbered RULE: if it is already in {LANGUAGE}, answer null. Otherwise translate it into {LANGUAGE} without adding, dropping or softening anything. ${KEEP_VERBATIM}
+
+Respond with JSON only: {"texts":["…"|null, …]} with exactly one entry per RULE, in order.`;
+
+/** For each rule: its text in `language`, or null when it is already in it (or the model gave nothing usable). */
+export async function translateRules(llm: LLM, rules: string[], language: string): Promise<(string | null)[]> {
+  if (rules.length === 0) return [];
+  const out = parseJsonObject(await llm.complete(TRANSLATE_SYSTEM.replaceAll("{LANGUAGE}", language), rules.map((r, i) => `RULE ${i + 1}: ${r}`).join("\n"))) as { texts?: unknown[] };
+  const texts = Array.isArray(out.texts) ? out.texts : [];
+  return rules.map((r, i) => {
+    const t = texts[i];
+    return typeof t === "string" && t.trim().length >= 3 && t.trim() !== r.trim() ? t.trim().slice(0, 600) : null;
+  });
+}
 
 export const JUDGE_SYSTEM = `You compare a NEW rule with numbered OLD rules from a developer's memory. For each OLD rule, in order, decide:
 - "duplicate": NEW says the same thing as OLD (wording may differ).
@@ -59,6 +98,8 @@ export const LessonSchema = z.object({
   scope: z.string(),
   tags: z.array(z.string()).max(6).default([]),
   confidence: z.number().min(0).max(1),
+  kind: z.enum(["rule", "discovery"]).optional().catch(undefined),
+  expires_in_days: z.number().int().min(1).max(90).optional().catch(undefined),
 });
 export type Lesson = z.infer<typeof LessonSchema>;
 
@@ -86,9 +127,11 @@ export function parseLessons(text: string): Lesson[] {
   });
 }
 
-export async function extractLessons(llm: LLM, transcript: string, ctx: { project: string; langs: string[]; stacks: string[] }): Promise<Lesson[]> {
+export async function extractLessons(llm: LLM, transcript: string, ctx: { project: string; langs: string[]; stacks: string[] }, opts: { discoveries?: boolean; language?: string } = {}): Promise<Lesson[]> {
   const user = `Project: ${ctx.project}\nLanguages: ${ctx.langs.join(", ") || "unknown"}\nStacks: ${ctx.stacks.join(", ") || "none"}\n\n<transcript>\n${transcript}\n</transcript>`;
-  return parseLessons(await llm.complete(EXTRACT_SYSTEM, user));
+  const lessons = parseLessons(await llm.complete(extractSystem(opts), user));
+  // Off means off, whatever the model returned; and a discovery is never a global rule.
+  return lessons.flatMap((l) => (l.kind !== "discovery" ? [l] : opts.discoveries === false ? [] : [{ ...l, scope: l.scope.trim().toLowerCase() === "global" ? "project" : l.scope, confidence: Math.min(l.confidence, 0.7) }]));
 }
 
 export type Relation = "duplicate" | "contradicts" | "unrelated";

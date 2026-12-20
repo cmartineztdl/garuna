@@ -11,6 +11,22 @@ export interface Embedder {
 export const DEFAULT_EMBEDDING_MODEL = "Xenova/multilingual-e5-small";
 
 /** Local in-process model via transformers.js (ONNX). Loaded lazily; the model downloads on first use. */
+// biome-ignore lint: transformers.js pipeline type is loose
+const loaded = new Set<Promise<any>>();
+
+/**
+ * Frees the loaded models. Call it before `process.exit`: exiting with an ONNX session still
+ * alive can crash the runtime during teardown (seen as "panic: A C++ exception occurred").
+ */
+export async function releaseModels(): Promise<void> {
+  for (const p of [...loaded]) {
+    loaded.delete(p);
+    try {
+      await (await p).dispose?.();
+    } catch {}
+  }
+}
+
 export class LocalEmbedder implements Embedder {
   readonly dim = 384;
   // biome-ignore lint: transformers.js pipeline type is loose
@@ -35,6 +51,7 @@ export class LocalEmbedder implements Embedder {
         },
       });
     })();
+    loaded.add(this.pipe);
     const pipe = await this.pipe;
     const prefix = this.modelId.includes("e5") ? `${kind}: ` : "";
     const out = await pipe(texts.map((t) => prefix + t), { pooling: "mean", normalize: true });

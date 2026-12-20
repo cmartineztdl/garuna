@@ -1,10 +1,89 @@
 import type { Store, StoreEvent } from "./store";
 
+/** How often one note reached an agent. Counted over the whole event log. */
+export interface NoteUsage {
+  total: number;
+  d7: number;
+  d30: number;
+  /** By how it got there: matched to a prompt, matched to an action, or loaded as an always-rule. */
+  prompt: number;
+  action: number;
+  session: number;
+  /** Distinct sessions it was injected in. */
+  sessions: number;
+  first: string;
+  last: string;
+}
+
+export interface DayUsage {
+  date: string;
+  prompts: number;
+  withHits: number;
+  /** Notes injected that day, by any route. */
+  injections: number;
+}
+
+export type InjectVia = "prompt" | "action" | "session";
+const hitsOf = (e: StoreEvent) => (Array.isArray(e.hits) ? (e.hits as { id: string; score?: number }[]) : []);
+const viaOf = (e: StoreEvent): InjectVia => (e.via === "action" || e.via === "session" ? e.via : "prompt");
+const isInjection = (e: StoreEvent) => e.type === "injected" && e.agent !== "preview";
+
+/** Per-note injection counts from the whole event log (previews excluded). */
+export function usageByNote(store: Store, now = Date.now()): Record<string, NoteUsage> {
+  const out: Record<string, NoteUsage> = {};
+  const sessions = new Map<string, Set<string>>();
+  for (const e of store.events()) {
+    if (!isInjection(e)) continue;
+    const ts = String(e.ts ?? "");
+    const age = now - Date.parse(ts);
+    for (const h of hitsOf(e)) {
+      const u = (out[h.id] ??= { total: 0, d7: 0, d30: 0, prompt: 0, action: 0, session: 0, sessions: 0, first: ts, last: ts });
+      u.total++;
+      u[viaOf(e)]++;
+      if (age <= 7 * DAY) u.d7++;
+      if (age <= 30 * DAY) u.d30++;
+      if (ts > u.last) u.last = ts;
+      if (typeof e.session === "string") {
+        let set = sessions.get(h.id);
+        if (!set) sessions.set(h.id, (set = new Set()));
+        set.add(e.session);
+      }
+    }
+  }
+  for (const [id, set] of sessions) out[id]!.sessions = set.size;
+  return out;
+}
+
+/** Every time one note was injected, newest first. */
+export function noteHistory(store: Store, id: string, limit = 200): { ts: string; agent: string; via: InjectVia; session?: string; score?: number }[] {
+  const out: { ts: string; agent: string; via: InjectVia; session?: string; score?: number }[] = [];
+  for (const e of store.events()) {
+    if (!isInjection(e)) continue;
+    const h = hitsOf(e).find((x) => x.id === id);
+    if (h) out.push({ ts: String(e.ts ?? ""), agent: String(e.agent ?? ""), via: viaOf(e), ...(typeof e.session === "string" ? { session: e.session } : {}), ...(typeof h.score === "number" ? { score: h.score } : {}) });
+  }
+  return out.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)).slice(0, limit);
+}
+
+const localDay = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 export interface Stats {
   days: number;
   prompts: number;
   promptsWithHits: number;
   avgHits: number;
+  /** Agent actions checked against memory (PreToolUse), and how many got a note. */
+  actions: number;
+  actionsWithHits: number;
+  /** Note injections by any route (prompt, action, always-rules at session start). */
+  injections: number;
+  /** One entry per day of the window, oldest first (local dates). */
+  daily: DayUsage[];
+  /** Per-note counts over the whole log, not only the window. */
+  perNote: Record<string, NoteUsage>;
   byAgent: Record<string, number>;
   topNotes: { id: string; count: number; body: string }[];
   /** Active notes older than a week that were never injected in the window (always-notes excluded). */
@@ -30,10 +109,26 @@ export function computeStats(store: Store, days = 30, now = Date.now()): Stats {
   const body = (id: string) => notes.find((n) => n.meta.id === id)?.body.replace(/\s+/g, " ").slice(0, 100) ?? "(deleted)";
   const of = (t: string) => events.filter((e) => e.type === t);
 
-  const injected = of("injected").filter((e) => e.agent !== "preview");
-  const hitsOf = (e: StoreEvent) => (Array.isArray(e.hits) ? (e.hits as { id: string }[]) : []);
+  const all = events.filter(isInjection);
+  const injected = all.filter((e) => viaOf(e) === "prompt");
+  const actions = all.filter((e) => viaOf(e) === "action");
   const counts = new Map<string, number>();
-  for (const e of injected) for (const h of hitsOf(e)) counts.set(h.id, (counts.get(h.id) ?? 0) + 1);
+  for (const e of all) for (const h of hitsOf(e)) counts.set(h.id, (counts.get(h.id) ?? 0) + 1);
+  const daily = new Map<string, DayUsage>();
+  for (let i = days - 1; i >= 0; i--) {
+    const date = localDay(now - i * DAY);
+    daily.set(date, { date, prompts: 0, withHits: 0, injections: 0 });
+  }
+  for (const e of all) {
+    const d = daily.get(localDay(Date.parse(String(e.ts))));
+    if (!d) continue;
+    const n = hitsOf(e).length;
+    d.injections += n;
+    if (viaOf(e) === "prompt") {
+      d.prompts++;
+      if (n) d.withHits++;
+    }
+  }
   const byAgent: Record<string, number> = {};
   for (const e of injected) byAgent[String(e.agent)] = (byAgent[String(e.agent)] ?? 0) + 1;
   const totalHits = injected.reduce((a, e) => a + hitsOf(e).length, 0);
@@ -50,6 +145,11 @@ export function computeStats(store: Store, days = 30, now = Date.now()): Stats {
     prompts: injected.length,
     promptsWithHits: injected.filter((e) => hitsOf(e).length > 0).length,
     avgHits: injected.length ? totalHits / injected.length : 0,
+    actions: actions.length,
+    actionsWithHits: actions.filter((e) => hitsOf(e).length > 0).length,
+    injections: all.reduce((a, e) => a + hitsOf(e).length, 0),
+    daily: [...daily.values()],
+    perNote: usageByNote(store, now),
     byAgent,
     topNotes: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, count]) => ({ id, count, body: body(id) })),
     neverInjected: notes

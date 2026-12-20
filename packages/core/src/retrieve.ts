@@ -177,17 +177,21 @@ export async function inject(
   prompt: string,
   scopes: string[],
   deps: { index: NoteIndex; embedder: Embedder; store: Store },
-  ctx: { agent: string; session?: string; prev?: string; exclude?: ReadonlySet<string> },
+  ctx: { agent: string; session?: string; prev?: string; exclude?: ReadonlySet<string>; via?: "action"; tool?: string; project?: string },
   opts: RetrievalOptions = DEFAULT_RETRIEVAL,
 ): Promise<{ block: string; items: Retrieved[]; usedPrev: boolean }> {
   const rctx: { prev?: string; usedPrev?: boolean } = { prev: ctx.prev };
   const found = await retrieve(prompt, scopes, deps, opts, rctx);
   const items = ctx.exclude ? found.filter((r) => !ctx.exclude!.has(r.id)) : found;
   const block = formatBlock(items, opts.maxInjectChars, opts.framing);
+  // Actions are checked on every tool call: only the ones that got a note are worth a log line.
+  if (ctx.via === "action" && items.length === 0) return { block, items, usedPrev: false };
   deps.store.log({
     type: "injected",
+    ...(ctx.via ? { via: ctx.via, tool: ctx.tool } : {}),
     agent: ctx.agent,
     session: ctx.session,
+    ...(ctx.project ? { project: ctx.project } : {}),
     promptHash: Bun.hash(prompt).toString(16),
     hits: items.map((r) => ({ id: r.id, score: Number(r.score.toFixed(4)) })),
     ...(found.length > items.length ? { repeated: found.length - items.length } : {}),

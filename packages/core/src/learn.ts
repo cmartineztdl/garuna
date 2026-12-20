@@ -12,6 +12,8 @@ export interface LearnInput {
   cwd: string;
   agent: string;
   session?: string;
+  /** Send every new lesson to the inbox, whatever its confidence (bulk runs over old sessions). */
+  review?: boolean;
 }
 
 export type LessonOutcome =
@@ -38,14 +40,15 @@ export async function learn(
   cfg: Config["learn"],
   privacy: Config["privacy"],
 ): Promise<LearnResult> {
-  const userTurns = input.turns.filter((t) => t.role === "user").length;
+  // A turn made only of "[failed: …]" lines is an action's error, not the user speaking.
+  const userTurns = input.turns.filter((t) => t.role === "user" && t.text.split("\n").some((l) => l.trim() && !l.startsWith("[failed: "))).length;
   if (userTurns < cfg.minUserMessages) return { skipped: `only ${userTurns} user messages`, lessons: [] };
 
   const ctx = detectContext(input.cwd);
   const { windows, dropped } = renderWindows(input.turns, cfg.maxTranscriptChars, cfg.maxWindows);
   if (dropped) deps.store.log({ type: "learn-truncated", agent: input.agent, session: input.session, droppedWindows: dropped });
   const lessons: Lesson[] = [];
-  for (const w of windows) lessons.push(...(await extractLessons(deps.llm, privacy.redact ? redact(w) : w, ctx)));
+  for (const w of windows) lessons.push(...(await extractLessons(deps.llm, privacy.redact ? redact(w) : w, ctx, { discoveries: cfg.discoveries, language: cfg.language })));
 
   // Duplicates are looked for in every scope visible here, not only the lesson's own:
   // the same rule must not exist as both global and project.
@@ -83,7 +86,9 @@ export async function learn(
     const conflicts = close.filter((n, i) => relations[i] === "contradicts" && n.note.status === "active" && n.note.scope !== scope).map((n) => n.note.id);
 
     const broad = scope === "global" || lesson.tags.includes("always");
-    const status = lesson.confidence >= cfg.autoWriteThreshold && !(cfg.reviewBroad && broad) ? "active" : "inbox";
+    // A discovery is the agent's own conclusion, not the user's word: it is never written unreviewed.
+    const discovery = lesson.kind === "discovery";
+    const status = lesson.confidence >= cfg.autoWriteThreshold && !(cfg.reviewBroad && broad) && !discovery && !input.review ? "active" : "inbox";
     const note = deps.store.create({
       body: redact(lesson.text),
       scope,
@@ -91,6 +96,8 @@ export async function learn(
       confidence: lesson.confidence,
       status,
       supersedes,
+      ...(discovery ? { kind: "discovery" as const } : {}),
+      ...(lesson.expires_in_days ? { expires: new Date(Date.now() + lesson.expires_in_days * 86_400_000).toISOString().slice(0, 10) } : {}),
       source: { agent: input.agent, session: input.session, project: ctx.project, date: new Date().toISOString().slice(0, 10) },
     });
     if (conflicts.length) deps.store.log({ type: "conflict", id: note.meta.id, with: conflicts });

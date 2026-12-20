@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import { DEFAULT_ACTION_RETRIEVAL } from "./action";
 import { DEFAULT_EMBEDDING_MODEL } from "./embed";
 import { DEFAULT_RETRIEVAL } from "./retrieve";
 
@@ -72,10 +73,57 @@ export const ConfigSchema = z.object({
       /** Long sessions are split into windows of maxTranscriptChars; at most this many (most recent) are read. */
       maxWindows: z.number().int().positive().default(4),
       minUserMessages: z.number().int().default(2),
+      /**
+       * Learn while a session is still running (not only when it ends), so long sessions lose
+       * nothing: at most every `everyMinutes`, and before the agent compacts its context.
+       */
+      midSession: z.object({ enabled: z.boolean().default(true), everyMinutes: z.number().positive().default(20) }).prefault({}),
+      /**
+       * The language rules are written in, whatever language the session was in, so memory
+       * stays in one language. "auto" writes each rule in the language the user used.
+       */
+      language: z.string().min(2).default("English"),
+      /** Also keep what the agent found out the hard way (failed, then worked). Always reviewed first. */
+      discoveries: z.boolean().default(true),
       maxTranscriptChars: z.number().int().default(60_000),
     })
     .prefault({}),
+  /**
+   * Memory at action time: a shell command or MCP tool call the agent is about to make is
+   * matched against the notes, like a prompt. `hold`: tool-name patterns (regex) for calls that
+   * can't be taken back; those wait once, so the agent sees the rule before acting, not after.
+   */
+  actions: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** Like retrieval.calMin and retrieval.lexWeight, for action text (stricter: most tool calls are routine). */
+      calMin: z.number().default(DEFAULT_ACTION_RETRIEVAL.calMin),
+      lexWeight: z.number().default(DEFAULT_ACTION_RETRIEVAL.lexWeight),
+      hold: z.array(z.string()).default(["^mcp__.*(send|post|publish|reply|comment|create_event|schedule)"]),
+    })
+    .prefault({}),
   extractor: ProviderSchema.default({ provider: "claude-cli", model: "haiku", bin: "claude" }),
+  /**
+   * Upkeep (`garuna tidy`, and at most once a day after learning): unused notes are suggested
+   * for archiving, rules that keep being corrected get a proposed rewording, near-duplicates a
+   * proposed merge, a rule repeated across projects a broader version. Proposals wait in the inbox.
+   */
+  tidy: z
+    .object({
+      auto: z.boolean().default(true),
+      /** Active notes not injected for this long (and at least this old) are suggested for archiving. */
+      unusedDays: z.number().int().positive().default(90),
+      /** A note injected in at least this share of its recent sessions could live in AGENTS.md instead. */
+      graduateShare: z.number().min(0).max(1).default(0.6),
+      graduateMinSessions: z.number().int().positive().default(10),
+      /** Same-scope notes at or above this cosine are checked for a merge. */
+      mergeThreshold: z.number().default(0.9),
+      /** A rule seen in this many projects is proposed as a broader one. */
+      generaliseProjects: z.number().int().min(2).default(3),
+      /** Model-written proposals per run. */
+      maxProposals: z.number().int().min(0).default(5),
+    })
+    .prefault({}),
   privacy: z
     .object({
       /** Absolute paths or globs (`~` allowed). Matching cwd → no inject, no learn. */

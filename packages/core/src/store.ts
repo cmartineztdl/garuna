@@ -1,6 +1,6 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Note, type NoteMeta, NoteParseError, parseNote, serializeNote, type Status } from "./note";
+import { isExpired, type Kind, type Note, type NoteMeta, NoteParseError, parseNote, serializeNote, type Status } from "./note";
 import { ulid } from "./ulid";
 
 export interface StoredNote extends Note {
@@ -23,6 +23,9 @@ export interface NewNote {
   status?: Status;
   source?: NoteMeta["source"];
   supersedes?: string[];
+  kind?: Kind;
+  expires?: string;
+  reason?: string;
 }
 
 const safeKey = (k: string) => k.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 200);
@@ -100,6 +103,9 @@ export class Store {
       status: input.status ?? "active",
       supersedes: input.supersedes ?? [],
       superseded_by: null,
+      ...(input.kind && input.kind !== "rule" ? { kind: input.kind } : {}),
+      ...(input.expires ? { expires: input.expires } : {}),
+      ...(input.reason ? { reason: input.reason } : {}),
       source: input.source ?? { agent: "manual", date: now.slice(0, 10) },
       created: now,
       updated: now,
@@ -125,6 +131,13 @@ export class Store {
     });
     this.log({ type: "status", id, status, ...extra });
     return n;
+  }
+
+  /** Archives active and inbox notes whose `expires` day has passed. Cheap: uses the parsed-note cache. */
+  archiveExpired(now = new Date()): string[] {
+    const due = this.list().notes.filter((n) => (n.meta.status === "active" || n.meta.status === "inbox") && isExpired(n.meta, now));
+    for (const n of due) this.setStatus(n.meta.id, "archived", { reason: "expired" });
+    return due.map((n) => n.meta.id);
   }
 
   /** Marks `oldIds` superseded by `newId`. Never deletes. */
@@ -180,23 +193,39 @@ export class Store {
     rmSync(join(this.root, "state", `${safeKey(key)}.json`), { force: true });
   }
 
-  /** Events from the append-only log, oldest first. Unparseable lines are skipped. */
+  /** Parsed events and how far into the file they reach: the log is append-only, so only the tail is read again. */
+  private evCache: { offset: number; events: StoreEvent[] } = { offset: 0, events: [] };
+
+  /** Events from the append-only log, oldest first. Unparseable lines are skipped. Don't mutate the result. */
   events(sinceMs = 0): StoreEvent[] {
-    let text = "";
+    let size = 0;
     try {
-      text = readFileSync(this.eventsPath, "utf8");
+      size = statSync(this.eventsPath).size;
     } catch {
       return [];
     }
-    const out: StoreEvent[] = [];
-    for (const line of text.split("\n")) {
-      if (!line) continue;
+    if (size < this.evCache.offset) this.evCache = { offset: 0, events: [] }; // truncated or replaced
+    if (size > this.evCache.offset) {
+      const fd = openSync(this.eventsPath, "r");
       try {
-        const e = JSON.parse(line) as StoreEvent;
-        if (!sinceMs || Date.parse(e.ts ?? "") >= sinceMs) out.push(e);
-      } catch {}
+        const buf = Buffer.alloc(size - this.evCache.offset);
+        readSync(fd, buf, 0, buf.length, this.evCache.offset);
+        // Only whole lines: a writer may be in the middle of the last one.
+        const end = buf.lastIndexOf(10);
+        if (end >= 0) {
+          for (const line of buf.subarray(0, end).toString("utf8").split("\n")) {
+            if (!line) continue;
+            try {
+              this.evCache.events.push(JSON.parse(line) as StoreEvent);
+            } catch {}
+          }
+          this.evCache.offset += end + 1;
+        }
+      } finally {
+        closeSync(fd);
+      }
     }
-    return out;
+    return sinceMs ? this.evCache.events.filter((e) => Date.parse(e.ts ?? "") >= sinceMs) : this.evCache.events;
   }
 
   log(event: StoreEvent): void {

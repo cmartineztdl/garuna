@@ -15,3 +15,5 @@ export * from "./daemon";
 export * from "./sessions";
 export * from "./stats";
 export * from "./background";
+export * from "./action";
+export * from "./tidy";
