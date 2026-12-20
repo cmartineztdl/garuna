@@ -37,3 +37,19 @@ Missed at default:
 - add the new checkout redesign for users → i18nKeys
 - change the response shape of GET /orders in the public API → apiVersioning
 - añade un botón de 'Guardar cambios' en la pantalla de perfil → i18nKeys
+
+## Extraction — 2026-12-20 — claude-cli:haiku — prompt v3 (e8980a76d9c9232c)
+
+8 cases × 3 runs. Auto-write threshold 0.8.
+
+| metric | value |
+|---|---|
+| precision | 1.00 (18/18) |
+| recall | 1.00 (18/18) |
+| scope accuracy | 1.00 |
+| "nothing to learn" runs with lessons | 0/6 |
+| auto-written precision (conf ≥ 0.8) | 1.00 (18/18) |
+| "always" tag recall | 3/3 |
+| secret leaks into lessons | 0 |
+
+No misses.
