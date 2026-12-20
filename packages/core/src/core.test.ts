@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { BACKGROUND_PROMPTS } from "./background";
 import { NoteIndex } from "./index-db";
 import { NoteParseError, parseNote, serializeNote } from "./note";
@@ -155,6 +155,40 @@ describe("index + retrieval", () => {
     const log = readFileSync(store.eventsPath, "utf8");
     expect(log).toContain('"type":"injected"');
     expect(log).not.toContain("SECRET-PROMPT");
+  });
+});
+
+describe("caches", () => {
+  test("store.list re-reads only changed files and still sees hand edits and deletions", () => {
+    const store = new Store(tempDir());
+    const a = store.create({ scope: "global", body: "Use tabs." });
+    const b = store.create({ scope: "global", body: "Use spaces." });
+    const first = store.list().notes;
+    expect(store.list().notes[0]).toBe(first[0]!); // same object: not parsed again
+    writeFileSync(a.path, readFileSync(a.path, "utf8").replace("Use tabs.", "Use tabs, width 4."));
+    expect(store.list().notes.find((n) => n.meta.id === a.meta.id)!.body).toBe("Use tabs, width 4.");
+    rmSync(b.path);
+    expect(store.list().notes.map((n) => n.meta.id)).toEqual([a.meta.id]);
+  });
+
+  test("the index sees rows another process rewrote", async () => {
+    const dir = tempDir();
+    const store = new Store(dir);
+    const emb = new FakeEmbedder();
+    const n = store.create({ scope: "global", body: "Use bun test." });
+    const mine = new NoteIndex(store, emb, `${dir}/index.sqlite`);
+    await mine.sync();
+    expect(mine.candidates(["global"])[0]!.body).toBe("Use bun test.");
+    const other = new NoteIndex(new Store(dir), emb, `${dir}/index.sqlite`); // e.g. a detached garuna learn
+    store.update(n.meta.id, (d) => {
+      d.body = "Use vitest.";
+    });
+    await other.sync();
+    other.close();
+    expect(mine.candidates(["global"])[0]!.body).toBe("Use vitest.");
+    store.setStatus(n.meta.id, "rejected");
+    await mine.sync();
+    expect(mine.candidates(["global"])).toEqual([]);
   });
 });
 

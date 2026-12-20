@@ -136,19 +136,35 @@ export class NoteIndex {
     return { added, updated: stale.length - added, removed: gone.length, errors };
   }
 
+  /** Decoded rows by id, reused while the row's hash is unchanged (another process may rewrite rows). */
+  private decoded = new Map<string, { hash: string; note: IndexedNote }>();
+
   candidates(scopes: string[], statuses: Status[] = ["active"]): IndexedNote[] {
     if (scopes.length === 0) return [];
     const sp = scopes.map(() => "?").join(",");
     const st = statuses.map(() => "?").join(",");
-    return this.db
-      .query<{ id: string; scope: string; status: Status; tags: string; body: string; vectors: Uint8Array; cal: string }, string[]>(
-        `SELECT id, scope, status, tags, body, vectors, cal FROM notes WHERE scope IN (${sp}) AND status IN (${st})`,
-      )
-      .all(...scopes, ...statuses)
-      .map((r) => {
-        const vectors = fromBlob(r.vectors, this.embedder.dim);
-        return { id: r.id, scope: r.scope, status: r.status, body: r.body, tags: JSON.parse(r.tags) as string[], vector: vectors[0]!, vectors, cal: JSON.parse(r.cal) as [number, number][] };
-      });
+    const rows = this.db
+      .query<{ id: string; hash: string }, string[]>(`SELECT id, hash FROM notes WHERE scope IN (${sp}) AND status IN (${st})`)
+      .all(...scopes, ...statuses);
+    const full = this.db.query<{ id: string; scope: string; status: Status; tags: string; body: string; hash: string; vectors: Uint8Array; cal: string }, [string]>(
+      "SELECT id, scope, status, tags, body, hash, vectors, cal FROM notes WHERE id = ?",
+    );
+    const out: IndexedNote[] = [];
+    for (const { id, hash } of rows) {
+      const hit = this.decoded.get(id);
+      if (hit?.hash === hash) {
+        out.push(hit.note);
+        continue;
+      }
+      const r = full.get(id);
+      if (!r) continue;
+      const vectors = fromBlob(r.vectors, this.embedder.dim);
+      const note = { id: r.id, scope: r.scope, status: r.status, body: r.body, tags: JSON.parse(r.tags) as string[], vector: vectors[0]!, vectors, cal: JSON.parse(r.cal) as [number, number][] };
+      this.decoded.set(id, { hash: r.hash, note });
+      out.push(note);
+    }
+    if (this.decoded.size > 2 * rows.length + 1000) this.decoded.clear(); // bounded; refills on the next call
+    return out;
   }
 
   /** Nearest notes by rule text only (duplicates, conflicts, search), best first. */
@@ -158,19 +174,27 @@ export class NoteIndex {
       .sort((a, b) => b.score - a.score);
   }
 
-  /** Every candidate scored against a query, over rule text and example prompts. */
+  /** Every candidate scored against a query, over rule text and example prompts. Hot path: plain loops. */
   score(vector: Float32Array, scopes: string[], statuses: Status[] = ["active"]): NoteScore[] {
-    return this.candidates(scopes, statuses).map((note) => {
+    const dim = vector.length;
+    const out: NoteScore[] = [];
+    for (const note of this.candidates(scopes, statuses)) {
       let best = -1;
       let cal = Number.NEGATIVE_INFINITY;
-      note.vectors.forEach((v, i) => {
-        const c = cosine(vector, v);
-        const [mean, sd] = note.cal[i] ?? [0, 1];
-        best = Math.max(best, c);
-        cal = Math.max(cal, (c - mean) / sd);
-      });
-      return { note, score: cosine(vector, note.vector), best, cal };
-    });
+      let rule = 0;
+      for (let i = 0; i < note.vectors.length; i++) {
+        const v = note.vectors[i]!;
+        let c = 0;
+        for (let k = 0; k < dim; k++) c += vector[k]! * v[k]!;
+        if (i === 0) rule = c;
+        const m = note.cal[i];
+        const z = m ? (c - m[0]) / m[1] : c;
+        if (c > best) best = c;
+        if (z > cal) cal = z;
+      }
+      out.push({ note, score: rule, best, cal });
+    }
+    return out;
   }
 
   close(): void {

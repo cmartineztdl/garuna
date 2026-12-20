@@ -1,12 +1,14 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { finishSession, Garuna, isDenied, spawnDetached, staleSessions, toolSummary, trackSession, type Turn } from "@garuna/core";
+import { callServer, finishSession, Garuna, isDenied, serverAlive, spawnDetached, staleSessions, toolSummary, trackSession, type Turn } from "@garuna/core";
 import { Plugin } from "@opencode/plugin";
 
 export const AGENT = "opencode";
 const LEARN_DEBOUNCE_MS = 2 * 60_000;
 /** Recorded sessions idle this long that were never learned from are picked up at the next start. */
 const SWEEP_IDLE_MS = 30 * 60_000;
+/** Same budget as the Claude hooks: past this, answer in-process. */
+const SERVER_TIMEOUT_MS = 800;
 
 /** Minimal shape of OpenCode V2 session messages we read (see @opencode/schema session-message). */
 type AnyPart = { type?: string; text?: string; name?: string; state?: { status?: string; input?: unknown; error?: { type?: string; message?: string } } };
@@ -61,6 +63,20 @@ export class InjectionCache {
   }
 }
 
+type InjectRequest = { prompt: string; cwd: string; agent: string; session: string };
+
+/**
+ * The memory block for a prompt. Asks the warm `garuna serve` first: one loaded model shared by
+ * every agent process, so short-lived `opencode run`s don't load it cold. Falls back to this
+ * process's engine (which loads the model on first use) when the server is down or slow.
+ * No per-session dedupe: OpenCode's context hook doesn't persist the block, so every request needs it.
+ */
+export async function injectBlock(g: Garuna, req: InjectRequest, call: typeof callServer = callServer): Promise<string> {
+  const viaServer = await call<{ block: string }>(g.config, "/api/inject", req, SERVER_TIMEOUT_MS);
+  if (viaServer && typeof viaServer.block === "string") return viaServer.block;
+  return g.inject(req);
+}
+
 function logError(g: Garuna | null, err: unknown) {
   try {
     const dir = join(g?.config.storePath ?? "/tmp", "logs");
@@ -86,13 +102,20 @@ export default Plugin.define({
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const registrations: { dispose: () => Promise<void> }[] = [];
 
+    // Start the shared server if garuna is installed and it isn't running (never blocks setup).
+    const bin = Bun.which("garuna");
+    if (bin)
+      void serverAlive(garuna.config, 200).then((up) => {
+        if (!up) spawnDetached([bin, "serve", "--quiet"]);
+      }, () => {});
+
     // 1. Retrieve once per prompt. Never edit event.prompt: edits persist into history.
     registrations.push(
       await ctx.session.hook("prompt", async (event) => {
         try {
           const text = event.prompt.text;
           if (!isDenied(cwd, garuna.config.privacy.denylist)) trackSession(garuna.store, { agent: AGENT, session: event.sessionID, cwd });
-          cache.set(event.sessionID, text.trim() ? await garuna.inject({ prompt: text, cwd, agent: AGENT, session: event.sessionID }) : "");
+          cache.set(event.sessionID, text.trim() ? await injectBlock(garuna, { prompt: text, cwd, agent: AGENT, session: event.sessionID }) : "");
         } catch (err) {
           logError(garuna, err);
         }
@@ -124,7 +147,6 @@ export default Plugin.define({
           finishSession(garuna.store, AGENT, sessionID);
           return true;
         }
-        const bin = Bun.which("garuna");
         if (bin) {
           const file = join(garuna.config.storePath, "state", `turns-${AGENT}-${sessionID.replace(/[^\w-]/g, "_")}.json`);
           mkdirSync(dirname(file), { recursive: true });

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { InjectionCache, toTurns } from "./plugin";
+import { ConfigSchema, Garuna } from "@garuna/core";
+import { FakeEmbedder, tempDir } from "../../core/src/testing";
+import { InjectionCache, injectBlock, toTurns } from "./plugin";
 
 test("toTurns keeps user text and assistant text parts, strips injected memory", () => {
   expect(
@@ -45,4 +47,21 @@ test("toTurns summarises shell and edit actions and marks refused tool calls", (
     { role: "assistant", text: "[ran: npm install lodash]\n[user rejected the tool call]\n[edited /x/src/a.ts]" },
     { role: "user", text: "we use bun here" },
   ]);
+});
+
+test("injectBlock prefers the warm server and falls back to the in-process engine", async () => {
+  const dir = tempDir();
+  const g = Garuna.open({ config: ConfigSchema.parse({ storePath: dir, retrieval: { minScore: 0.2, smallPoolMinScore: 0.2, calMin: 1 } }), embedder: new FakeEmbedder(), llm: null });
+  g.store.create({ scope: "global", body: "Run the tests with bun test." });
+  const req = { prompt: "how do I run the tests with bun", cwd: dir, agent: "opencode", session: "s1" };
+  const seen: unknown[] = [];
+  const up = (async (_cfg: unknown, path: string, body: unknown) => {
+    seen.push([path, body]);
+    return { block: "<garuna-memory>\n- from server\n</garuna-memory>" };
+  }) as never;
+  expect(await injectBlock(g, req, up)).toContain("from server");
+  expect(seen).toEqual([["/api/inject", req]]);
+  const down = (async () => null) as never;
+  expect(await injectBlock(g, req, down)).toContain("bun test");
+  g.close();
 });

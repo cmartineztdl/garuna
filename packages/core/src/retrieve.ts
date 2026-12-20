@@ -98,6 +98,9 @@ export async function retrieve(
   return retrieveText(contextualPrompt(prompt.trim(), ctx.prev, opts.followupMaxWords), scopes, deps, opts);
 }
 
+/** Content stems per indexed note; the index reuses note objects while they are unchanged. */
+const noteStems = new WeakMap<object, Set<string>>();
+
 async function retrieveText(
   prompt: string,
   scopes: string[],
@@ -113,7 +116,9 @@ async function retrieveText(
 
   const qStems = contentStems(text);
   const boosts = (note: (typeof pool)[number]["note"]) => {
-    const shared = [...contentStems(`${note.body} ${note.tags.join(" ")}`)].filter((w) => qStems.has(w)).length;
+    let stems = noteStems.get(note);
+    if (!stems) noteStems.set(note, (stems = contentStems(`${note.body} ${note.tags.join(" ")}`)));
+    const shared = [...stems].filter((w) => qStems.has(w)).length;
     const project = note.scope.startsWith("project:") ? opts.projectBoost : 0;
     return { shared, bonus: opts.lexWeight * Math.min(shared, 2) + project };
   };
@@ -121,7 +126,8 @@ async function retrieveText(
   let scored: { id: string; scope: string; body: string; cos: number; z: number; pass: boolean }[];
   if (opts.scoring === "calibrated") {
     // Independent of the pool: a note passes on how far this prompt is above its own baseline.
-    scored = pool.map(({ note, best, cal }) => {
+    // Below the cosine floor a note can't pass, so its word bonus is never computed.
+    scored = pool.filter((p) => p.best >= opts.minScore).map(({ note, best, cal }) => {
       const z = cal + boosts(note).bonus;
       return { id: note.id, scope: note.scope, body: note.body, cos: best, z, pass: best >= opts.minScore && z >= opts.calMin };
     });

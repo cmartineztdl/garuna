@@ -43,21 +43,41 @@ export class Store {
     return join(this.notesDir, `${id}.md`);
   }
 
-  /** Reads every note; malformed files are reported, never thrown. */
+  /** Parsed notes by path, reused while the file's identity, size and mtime are unchanged. */
+  private parsed = new Map<string, { key: string; note: StoredNote }>();
+
+  /**
+   * Reads every note; malformed files are reported, never thrown. Only files that changed since
+   * the last call are parsed again (a stat per note instead of a read and a YAML parse), so hand
+   * edits and other processes' writes are still seen. Returned notes are shared: don't mutate them.
+   */
   list(): { notes: StoredNote[]; errors: { path: string; error: string }[] } {
     const notes: StoredNote[] = [];
     const errors: { path: string; error: string }[] = [];
+    const present = new Set<string>();
     for (const f of readdirSync(this.notesDir)) {
       if (!f.endsWith(".md")) continue;
       const path = join(this.notesDir, f);
+      present.add(path);
       try {
-        notes.push(this.readPath(path));
+        const st = statSync(path);
+        const key = `${st.ino}:${st.size}:${st.mtimeMs}`;
+        const hit = this.parsed.get(path);
+        if (hit?.key === key) {
+          notes.push(hit.note);
+          continue;
+        }
+        const note = this.readPath(path);
+        this.parsed.set(path, { key, note });
+        notes.push(note);
       } catch (e) {
+        this.parsed.delete(path);
         if (e instanceof NoteParseError) errors.push({ path, error: e.message });
-        else throw e;
+        else if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; // deleted between readdir and stat
       }
     }
-    notes.sort((a, b) => a.meta.id.localeCompare(b.meta.id));
+    for (const path of this.parsed.keys()) if (!present.has(path)) this.parsed.delete(path);
+    notes.sort((a, b) => (a.meta.id < b.meta.id ? -1 : a.meta.id > b.meta.id ? 1 : 0));
     return { notes, errors };
   }
 

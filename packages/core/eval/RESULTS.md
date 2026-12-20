@@ -248,3 +248,19 @@ Noise at default:
 - where should I put the tests for the new parser? → d42
 - ok, ship it → d37, d58
 - sube postgres y redis al docker-compose → d60
+
+## Speed — 2026-12-20
+
+`bun run bench 1000`: 1,000 notes with 4 example prompts each (5 vectors per note), stand-in 384-dim
+embedder, warm process, 50 prompts. The real model on a small store: first inject 596 ms (model
+load), then p50 3.6 ms / p95 8.6 ms per inject.
+
+| per prompt, warm | before | after |
+|---|---|---|
+| list notes (read + parse every file) | 88 ms | 3.0 ms (stat only; re-parse changed files) |
+| index sync | 89 ms | 3.5 ms |
+| retrieve (decode vectors, score) | 13.3 ms | 2.8 ms (decoded rows kept by hash; plain loops) |
+| **total** | **102 ms** | **6.4 ms** |
+
+The OpenCode plugin now asks `garuna serve` too, so short `opencode run` sessions don't pay the
+~0.6 s model load on their first prompt when the server is up.
