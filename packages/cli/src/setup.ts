@@ -1,6 +1,6 @@
 // `garuna setup`: one guided command that takes a fresh install to a working one.
 // Every step is safe to repeat. Without a terminal, or with --yes, it takes the defaults.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { configPath, loadConfig, LocalEmbedder, writeDefaultConfig } from "@zure-garuna/core";
@@ -17,6 +17,8 @@ export interface SetupIO {
   /** Rewrites the current line (progress); falls back to nothing when not a terminal. */
   status(text: string): void;
   confirm(question: string, def: boolean): Promise<boolean>;
+  /** A free-text answer; the default when nothing is typed, with --yes, or without a terminal. */
+  ask(question: string, def: string): Promise<string>;
   which(bin: string): string | null;
   /** Loads the embedding model, reporting download progress 0–100. */
   warmModel(model: string, onProgress: (pct: number) => void): Promise<number>;
@@ -34,6 +36,15 @@ export function terminalIO(opts: SetupOptions, doctor: SetupIO["doctor"]): Setup
       try {
         const a = (await rl.question(`     ${question} ${def ? "[Y/n]" : "[y/N]"} `)).trim().toLowerCase();
         return a === "" ? def : a.startsWith("y");
+      } finally {
+        rl.close();
+      }
+    },
+    async ask(question, def) {
+      if (opts.yes || !tty) return def;
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return (await rl.question(`     ${question} [${def}] `)).trim() || def;
       } finally {
         rl.close();
       }
@@ -63,6 +74,18 @@ export async function runSetup(opts: SetupOptions, io: SetupIO): Promise<boolean
   out("1/4  Memory");
   out(`     settings  ${configPath()}${created ? " (created)" : ""}`);
   out(`     notes     ${join(cfg.storePath, "notes")}`);
+  // One language for every rule, whatever language you talk to the agent in: mixed memories get messy.
+  const language = (await io.ask('Language to write rules in ("auto": the one you used in each session)', cfg.learn.language)).slice(0, 40);
+  if (language.length >= 2 && language !== cfg.learn.language) {
+    try {
+      const raw = JSON.parse(readFileSync(configPath(), "utf8")) as { learn?: Record<string, unknown> };
+      raw.learn = { ...raw.learn, language };
+      writeFileSync(configPath(), JSON.stringify(raw, null, 2) + "\n");
+    } catch (e) {
+      out(`     could not save the language: ${(e as Error).message}`);
+    }
+  }
+  out(`     rules in  ${loadConfig().learn.language}`);
   out();
 
   // 2. Agents

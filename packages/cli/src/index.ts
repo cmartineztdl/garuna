@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { handleHook, type HookEvent } from "@zure-garuna/adapter-claude";
+import { AGENT as CLAUDE_AGENT, HOOK_EVENTS, handleHook, type HookEvent, listClaudeSessions } from "@zure-garuna/adapter-claude";
 import {
   configPath,
   detectContext,
@@ -13,7 +13,11 @@ import {
   computeStats,
   failSession,
   finishSession,
+  isDenied,
   loadConfig,
+  noteHistory,
+  tidyDue,
+  usageByNote,
   readClaudeTranscript,
   scopesFor,
   serverAlive,
@@ -21,6 +25,7 @@ import {
   type Status,
   type StoredNote,
   writeDefaultConfig,
+  releaseModels,
 } from "@zure-garuna/core";
 
 import { claudeStatus, installClaude, installOpencode, legacyOpencodePluginPath, opencodePluginPath, uninstallClaude, uninstallOpencode } from "./agents";
@@ -44,6 +49,11 @@ Memory
   preview <prompt> [--cwd DIR]                                    Show what would be injected for a prompt
   examples                                                        Write example prompts on notes that have none (calls the extractor)
   stats [--days 30] [--json]                                      Usage: injections, learning, review, unused and ineffective notes
+  usage [<id>]                                                    How often each note was injected (or one note's history)
+  history [--days 30] [--limit 20] [--dry-run]                    Learn from past Claude Code sessions (calls the extractor; lessons go to the inbox)
+  tidy [--dry-run]                                                Upkeep: archive expired notes, suggest unused ones, propose rewordings and merges
+  translate [--to <language>] [--dry-run]                         Rewrite notes in other languages into learn.language (calls the extractor)
+  archive <id...>                                                 Put a note away (it can be learned again; restore brings it back)
 
 Interfaces
   ui [--port N] [--no-open]     Start the local server and open the dashboard
@@ -58,9 +68,10 @@ Setup
   reindex                            Rebuild the search index from the notes
 
 Internal
-  hook claude <session-start|user-prompt-submit|session-end>   Claude Code hook entrypoint (stdin JSON)
-  learn --agent A --session ID --cwd DIR (--transcript PATH | --turns-file PATH | stdin)
-                                                              Extract lessons from a session
+  hook claude <session-start|user-prompt-submit|pre-tool-use|stop|pre-compact|session-end>
+                                                              Claude Code hook entrypoint (stdin JSON)
+  learn --agent A --session ID --cwd DIR (--transcript PATH | --turns-file PATH | stdin) [--keep]
+                                                              Extract lessons from a session (--keep: it is still running)
 `;
 
 const out = (s = ""): void => {
@@ -148,7 +159,7 @@ async function main(argv: string[]): Promise<void> {
   // Hooks first: never fail, never print errors, exit 0.
   if (cmd === "hook") {
     const [agent, event] = rest;
-    if (agent !== "claude" || !["session-start", "user-prompt-submit", "session-end"].includes(event ?? "")) return;
+    if (agent !== "claude" || !(HOOK_EVENTS as readonly string[]).includes(event ?? "")) return;
     let input = {};
     try {
       input = JSON.parse((await readStdin()) || "{}");
@@ -180,6 +191,10 @@ async function main(argv: string[]): Promise<void> {
       "turns-file": { type: "string" },
       session: { type: "string" },
       delay: { type: "string" },
+      keep: { type: "boolean" },
+      limit: { type: "string" },
+      "dry-run": { type: "boolean" },
+      to: { type: "string" },
       json: { type: "boolean" },
     },
   });
@@ -232,10 +247,12 @@ async function main(argv: string[]): Promise<void> {
           rmSync(o["turns-file"], { force: true });
         } else turns = JSON.parse(await readStdin());
         const res = await g.learnSession({ turns, cwd, agent: o.agent!, session: o.session! });
-        finishSession(g.store, o.agent!, o.session!);
+        if (!o.keep) finishSession(g.store, o.agent!, o.session!);
         if (res.skipped) out(`skipped: ${res.skipped}`);
         for (const { lesson, outcome } of res.lessons)
           out(outcome.kind === "created" ? `${outcome.status.padEnd(9)} ${outcome.id}  ${lesson.text}` : `duplicate ${outcome.of}  ${lesson.text}`);
+        // Upkeep rides along with learning, at most once a day; its failure is not a learn failure.
+        if (g.config.tidy.auto && tidyDue(g.store)) await g.tidy().catch((e) => g.store.log({ type: "tidy-error", error: (e as Error).message }));
       } catch (e) {
         g.store.log({ type: "learn-error", agent: o.agent, session: o.session, error: (e as Error).message });
         failSession(g.store, o.agent!, o.session!);
@@ -243,6 +260,94 @@ async function main(argv: string[]): Promise<void> {
       } finally {
         g.store.deleteState(lockKey);
         g.close();
+      }
+      return;
+    }
+
+    case "history": {
+      const g = Garuna.open();
+      const days = Number(o.days ?? 30);
+      const limit = Number(o.limit ?? 20);
+      // Sessions still in use (touched in the last 30 minutes) are left to the normal hooks.
+      // Sessions in temporary directories are test runs and scratch work, not how the user works.
+      const temp = (d: string) => ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"].some((t) => d.startsWith(t));
+      const all = listClaudeSessions({ sinceMs: Date.now() - days * 86_400_000 }).filter((s) => s.cwd && !temp(`${s.cwd}/`) && Date.now() - s.mtimeMs > 30 * 60_000);
+      const todo = all.filter((s) => !g.learnedFrom(CLAUDE_AGENT, s.session) && !isDenied(s.cwd, g.config.privacy.denylist));
+      out(`${all.length} Claude Code sessions in the last ${days} days; ${all.length - todo.length} already learned from or in excluded directories.`);
+      const batch = todo.slice(0, limit);
+      if (!batch.length) return out("Nothing to do.");
+      if (o["dry-run"]) {
+        for (const s of batch) out(`  ${new Date(s.mtimeMs).toISOString().slice(0, 10)}  ${s.session.slice(0, 8)}  ${s.cwd}`);
+        return out(`\nWould read ${batch.length} sessions${todo.length > batch.length ? ` (of ${todo.length}; raise --limit for more)` : ""}. Each one calls the extractor (${g.config.extractor.provider}).`);
+      }
+      let created = 0;
+      for (const [i, s] of batch.entries()) {
+        const label = `[${i + 1}/${batch.length}] ${new Date(s.mtimeMs).toISOString().slice(0, 10)} ${s.cwd.replace(homedir(), "~")}`;
+        try {
+          // review: lessons from old sessions always wait in the inbox.
+          const res = await g.learnSession({ turns: readClaudeTranscript(s.transcript), cwd: s.cwd, agent: CLAUDE_AGENT, session: s.session, review: true });
+          const made = res.lessons.filter((l) => l.outcome.kind === "created");
+          created += made.length;
+          out(`${label}: ${res.skipped ?? `${made.length} new, ${res.lessons.length - made.length} already known`}`);
+          for (const l of made) out(`      ${l.lesson.text}`);
+        } catch (e) {
+          g.store.log({ type: "learn-error", agent: CLAUDE_AGENT, session: s.session, error: (e as Error).message });
+          out(`${label}: failed (${(e as Error).message.slice(0, 120)})`);
+        }
+      }
+      g.close();
+      return out(`\n${created} lessons waiting for review: garuna inbox · garuna ui${todo.length > batch.length ? `\n${todo.length - batch.length} more sessions left; run it again.` : ""}`);
+    }
+
+    case "tidy": {
+      const g = Garuna.open();
+      const res = await g.tidy({ dryRun: o["dry-run"] });
+      const body = (id: string) => g.store.get(id)?.body.replace(/\s+/g, " ").slice(0, 90) ?? id;
+      if (res.expired.length) out(`Archived ${res.expired.length} expired:\n${res.expired.map((id) => `  ${id.slice(-6)}  ${body(id)}`).join("\n")}`);
+      if (res.suggestions.length) {
+        out("Suggestions (nothing was changed):");
+        for (const s of res.suggestions) out(`  ${s.kind.padEnd(8)} ${s.id.slice(-6)}  ${body(s.id)}\n           ${s.detail}`);
+      }
+      if (res.proposals.length) {
+        out(o["dry-run"] || !res.proposals[0]!.id ? "Would propose:" : "Proposed (waiting in the inbox):");
+        for (const p of res.proposals) out(`  ${p.kind.padEnd(10)} ${p.reason}${p.text ? `\n             → ${p.text}` : ""}`);
+      }
+      if (!res.expired.length && !res.suggestions.length && !res.proposals.length) out("Nothing to tidy.");
+      g.close();
+      return;
+    }
+
+    case "translate": {
+      const g = Garuna.open();
+      const res = await g.translate({ dryRun: o["dry-run"], language: o.to });
+      if (!res.changed.length) out(`Every active and inbox note is already in ${res.language}.`);
+      else {
+        out(`${o["dry-run"] ? "Would rewrite" : "Rewrote"} ${res.changed.length} notes in ${res.language}:`);
+        for (const c of res.changed) out(`  ${c.id.slice(-6)}  ${c.from.replace(/\s+/g, " ").slice(0, 100)}\n       → ${c.to.replace(/\s+/g, " ").slice(0, 100)}`);
+      }
+      g.close();
+      return;
+    }
+
+    case "usage": {
+      const g = Garuna.open({ llm: null });
+      if (pos[0]) {
+        const id = resolveId(g, pos[0]);
+        const h = noteHistory(g.store, id);
+        out(fmtNote(g.store.get(id)!));
+        if (!h.length) return out("\nNever injected.");
+        out(`\nInjected ${h.length} times${h.length === 200 ? " (latest 200)" : ""}:`);
+        for (const e of h.slice(0, 30)) out(`  ${e.ts.slice(0, 16).replace("T", " ")}  ${e.agent.padEnd(12)} ${e.via.padEnd(8)}${e.score !== undefined ? e.score.toFixed(3) : ""}`);
+        return;
+      }
+      const usage = usageByNote(g.store);
+      const notes = g.store.list().notes.filter((n) => n.meta.status === "active").sort((a, b) => (usage[b.meta.id]?.total ?? 0) - (usage[a.meta.id]?.total ?? 0));
+      if (o.json) return out(JSON.stringify(notes.map((n) => ({ id: n.meta.id, body: n.body, ...(usage[n.meta.id] ?? { total: 0 }) })), null, 2));
+      if (!notes.length) return out("No active notes.");
+      out("   all    30d     7d  last        note");
+      for (const n of notes) {
+        const u = usage[n.meta.id];
+        out(`${String(u?.total ?? 0).padStart(6)} ${String(u?.d30 ?? 0).padStart(6)} ${String(u?.d7 ?? 0).padStart(6)}  ${(u?.last.slice(0, 10) ?? "never").padEnd(10)}  ${n.meta.id.slice(-6)}  ${n.body.replace(/\s+/g, " ").slice(0, 70)}`);
       }
       return;
     }
@@ -328,13 +433,14 @@ async function main(argv: string[]): Promise<void> {
 
     case "approve":
     case "reject":
+    case "archive":
     case "restore": {
       if (!pos.length) fail(`usage: garuna ${cmd} <id...>`);
       const g = Garuna.open({ llm: null });
       for (const p of pos) {
         const id = resolveId(g, p);
-        const n = cmd === "approve" ? await g.approve(id) : cmd === "reject" ? await g.reject(id) : g.store.setStatus(id, "active", { via: "cli" });
-        out(`${{ approve: "approved", reject: "rejected", restore: "restored" }[cmd]}  ${fmtNote(n)}`);
+        const n = cmd === "approve" ? await g.approve(id) : cmd === "reject" ? await g.reject(id) : g.store.setStatus(id, cmd === "archive" ? "archived" : "active", { via: "cli" });
+        out(`${{ approve: "approved", reject: "rejected", archive: "archived", restore: "restored" }[cmd]}  ${fmtNote(n)}`);
       }
       return;
     }
@@ -424,7 +530,8 @@ async function main(argv: string[]): Promise<void> {
 }
 
 main(process.argv.slice(2)).then(
-  () => process.exit(0),
+  // Free the model first: exiting with it loaded can crash Bun during teardown.
+  () => releaseModels().finally(() => process.exit(0)),
   (e) => {
     // Hooks must never fail the agent.
     if (process.argv[2] === "hook") process.exit(0);

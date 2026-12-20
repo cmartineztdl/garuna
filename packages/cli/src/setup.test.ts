@@ -12,7 +12,7 @@ afterEach(() => {
   }
 });
 
-function sandbox(found: string[], answers: Record<string, boolean> = {}) {
+function sandbox(found: string[], answers: Record<string, boolean> = {}, language?: string) {
   const dir = tempDir();
   Object.assign(process.env, { GARUNA_CONFIG: join(dir, "config.json"), GARUNA_STORE: join(dir, "store"), CLAUDE_CONFIG_DIR: join(dir, "claude"), XDG_CONFIG_HOME: join(dir, "xdg") });
   mkdirSync(join(dir, "claude"), { recursive: true });
@@ -26,6 +26,10 @@ function sandbox(found: string[], answers: Record<string, boolean> = {}) {
       asked.push(q);
       const key = Object.keys(answers).find((k) => q.includes(k));
       return key ? answers[key]! : def;
+    },
+    ask: async (q, def) => {
+      asked.push(q);
+      return language ?? def;
     },
     which: (bin) => (found.includes(bin) ? `/bin/${bin}` : null),
     warmModel: async (_m, onProgress) => {
@@ -86,4 +90,15 @@ test("replaces the OpenCode plugin file from before the rename, so it never load
   await runSetup({ noModel: true }, s.io);
   expect(existsSync(legacy)).toBe(false);
   expect(existsSync(s.plugin)).toBe(true);
+});
+
+test("rules are written in English unless another language is chosen", async () => {
+  const s = sandbox(["garuna"]);
+  await runSetup({ noModel: true }, s.io);
+  expect(JSON.parse(readFileSync(join(s.dir, "config.json"), "utf8")).learn.language).toBe("English");
+
+  const es = sandbox(["garuna"], {}, "Spanish");
+  await runSetup({ noModel: true }, es.io);
+  expect(JSON.parse(readFileSync(join(es.dir, "config.json"), "utf8")).learn.language).toBe("Spanish");
+  expect(es.lines.join("\n")).toContain("rules in  Spanish");
 });
