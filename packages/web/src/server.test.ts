@@ -91,3 +91,94 @@ test("serves the icon without a token, but not to a foreign host", async () => {
   const inlined = /<!--icon-->(.*)<!--\/icon-->/s.exec(await (await call("/", { token: null })).text())![1]!;
   expect(body(inlined)).toBe(body(icon));
 });
+
+describe("usage and actions", () => {
+  test("stats carry per-note counts and a daily series; a note's history lists each injection", async () => {
+    const { g, call } = setup();
+    const n = g.store.create({ body: "Run tests with bun test, never npm test.", scope: "global" });
+    const body = (o: unknown) => ({ method: "POST", body: JSON.stringify(o) });
+    await call("/api/inject", body({ prompt: "run npm test", cwd: "/tmp", agent: "claude-code", session: "s1" }));
+    const act = await (await call("/api/action", body({ tool: "Bash", input: { command: "npm test" }, cwd: "/tmp", agent: "claude-code", session: "s2" }))).json();
+    expect(act).toMatchObject({ hold: false, block: expect.stringContaining("bun test") });
+    expect((await call("/api/action", body({ tool: "Bash" }))).status).toBe(400);
+
+    const stats = await (await call("/api/stats?days=7")).json();
+    expect(stats.usage.perNote[n.meta.id]).toMatchObject({ total: 2, prompt: 1, action: 1, sessions: 2 });
+    expect(stats.usage.daily).toHaveLength(7);
+    expect(stats.usage.daily.at(-1)).toMatchObject({ prompts: 1, injections: 2 });
+    expect(stats.suggestions).toEqual([]);
+
+    const { history } = await (await call(`/api/notes/${n.meta.id}/usage`)).json();
+    expect(history.map((h: { via: string }) => h.via).sort()).toEqual(["action", "prompt"]);
+  });
+
+  test("a note can be archived, and a suggestion dismissed", async () => {
+    const { g, call } = setup();
+    const n = g.store.create({ body: "Old rule.", scope: "global" });
+    g.store.setState("suggestions", { items: [{ id: n.meta.id, kind: "unused", detail: "Never injected in 100 days." }] });
+    expect((await (await call("/api/stats")).json()).suggestions).toHaveLength(1);
+    expect((await call("/api/suggestions/dismiss", { method: "POST", body: JSON.stringify({ id: n.meta.id, kind: "unused" }) })).status).toBe(200);
+    expect((await (await call("/api/stats")).json()).suggestions).toHaveLength(0);
+    expect((await call("/api/suggestions/dismiss", { method: "POST", body: JSON.stringify({ id: n.meta.id, kind: "nope" }) })).status).toBe(400);
+    const res = await (await call(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ status: "archived" }) })).json();
+    expect(res.meta.status).toBe("archived");
+    expect((await (await call("/api/stats")).json()).byStatus.archived).toBe(1);
+  });
+
+  test("undoing a replacement brings the replaced rules back and retires the new one", async () => {
+    const { g, call } = setup();
+    const a = g.store.create({ body: "Show a draft before writing to Jira.", scope: "global" });
+    const b = g.store.create({ body: "Before any Jira edit, show the draft and wait for a yes.", scope: "global" });
+    const merged = g.store.create({ body: "Before any Jira change, show a draft and wait for a yes.", scope: "global", status: "inbox", supersedes: [a.meta.id, b.meta.id] });
+    await call(`/api/notes/${merged.meta.id}/approve`, { method: "POST" });
+    expect(g.store.get(a.meta.id)!.meta.status).toBe("superseded");
+
+    const res = await (await call(`/api/notes/${merged.meta.id}/undo`, { method: "POST" })).json();
+    expect(res.restored.sort()).toEqual([a.meta.id, b.meta.id].sort());
+    expect(g.store.get(a.meta.id)!.meta).toMatchObject({ status: "active", superseded_by: null });
+    expect(g.store.get(b.meta.id)!.meta.status).toBe("active");
+    expect(g.store.get(merged.meta.id)!.meta).toMatchObject({ status: "archived", supersedes: [] });
+    expect((await call(`/api/notes/${merged.meta.id}/undo`, { method: "POST" })).status).toBe(500);
+  });
+
+  test("links connect active notes to their closest neighbours only", async () => {
+    const { g, call } = setup();
+    const a = g.store.create({ body: "Run unit tests with bun test not jest.", scope: "global" });
+    const b = g.store.create({ body: "Run unit tests with bun test never jest.", scope: "global" });
+    g.store.create({ body: "Bind docker ports to localhost.", scope: "global", status: "rejected" });
+    const { links } = await (await call("/api/links")).json();
+    expect(links).toHaveLength(1);
+    expect([links[0].a, links[0].b].sort()).toEqual([a.meta.id, b.meta.id].sort());
+  });
+
+  test("two rules about the same thing end as one: keep either, or replace both", async () => {
+    const { g, call } = setup();
+    const a = g.store.create({ body: "Use :react: in PR posts.", scope: "project:x/y" });
+    const b = g.store.create({ body: "Use :ruby: in PR posts, :react: for mobile.", scope: "project:x/y" });
+    g.store.setState("suggestions", { items: [{ id: a.meta.id, kind: "conflict", other: b.meta.id, detail: "They disagree." }] });
+
+    const kept = await (await call("/api/combine", { method: "POST", body: JSON.stringify({ ids: [a.meta.id, b.meta.id], keep: b.meta.id }) })).json();
+    expect(kept.meta.id).toBe(b.meta.id);
+    expect(g.store.get(a.meta.id)!.meta.status).toBe("archived");
+    expect(g.store.get(b.meta.id)!.meta.status).toBe("active");
+    expect((await (await call("/api/stats")).json()).suggestions).toHaveLength(0);
+
+    const c = g.store.create({ body: "Put the review request below the PR line.", scope: "project:x/y" });
+    const one = await (await call("/api/combine", { method: "POST", body: JSON.stringify({ ids: [b.meta.id, c.meta.id], text: "One rule for PR posts." }) })).json();
+    expect(one.meta).toMatchObject({ status: "active", scope: "project:x/y" });
+    expect(one.meta.supersedes.sort()).toEqual([b.meta.id, c.meta.id].sort());
+    expect(g.store.get(c.meta.id)!.meta).toMatchObject({ status: "superseded", superseded_by: one.meta.id });
+    expect((await call("/api/combine", { method: "POST", body: JSON.stringify({ ids: [one.meta.id], text: "x" }) })).status).toBe(500);
+    expect((await call("/api/combine/propose", { method: "POST", body: JSON.stringify({ ids: [one.meta.id, a.meta.id] }) })).status).toBe(500); // no model in tests
+  });
+
+  test("pulse reports what was injected since the last look, and nothing older", async () => {
+    const { g, call } = setup();
+    const n = g.store.create({ body: "Run unit tests with bun test not jest.", scope: "global" });
+    const before = Date.now() - 1;
+    await call("/api/inject", { method: "POST", body: JSON.stringify({ prompt: "run the unit tests with jest", cwd: "/tmp", agent: "claude-code", session: "s1" }) });
+    const first = await (await call(`/api/pulse?since=${before}`)).json();
+    expect(first.fired).toMatchObject([{ id: n.meta.id, agent: "claude-code", via: "prompt" }]);
+    expect((await (await call(`/api/pulse?since=${first.now}`)).json()).fired).toEqual([]);
+  });
+});

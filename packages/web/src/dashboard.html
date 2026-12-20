@@ -18,19 +18,115 @@
       --accent: #d9a66c; --accent-soft: #3a2c1d; --moss: #a9bd7e; --moss-soft: #2a3220; --warn: #e0bd62; --warn-soft: #3a3120; --danger: #e8947c; --danger-soft: #3d2620; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--panel); border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--stone) 0 50%, var(--accent) 50% 100%) 1; }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 8px 24px; background: var(--panel); border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--stone) 0 50%, var(--accent) 50% 100%) 1; }
+  header .home { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; border-radius: 4px; }
+  header .home:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .tidy { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--muted); font-size: 12px; }
+  .tidy .btn { flex: none; }
   header .mark { width: 34px; height: 34px; flex: none; }
-  header h1 { margin: 0; font: 600 22px/1 var(--serif); letter-spacing: .04em; }
-  header .meta { margin-left: auto; }
-  header .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .layout { display: grid; grid-template-columns: 200px 1fr; min-height: calc(100vh - 61px); }
-  nav { border-right: 1px solid var(--line); padding: 12px 8px; }
-  nav button { display: flex; justify-content: space-between; width: 100%; padding: 8px 12px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+  header h1 { margin: 0 12px 0 0; font: 600 22px/1 var(--serif); letter-spacing: .04em; white-space: nowrap; }
+  nav { display: flex; gap: 2px; flex: 1; overflow-x: auto; }
+  nav button { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
   nav button:hover { background: var(--line); }
   nav button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  nav .count { color: var(--muted); font-variant-numeric: tabular-nums; }
-  main { padding: 20px 24px; max-width: 920px; }
+  nav .count { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+  .info { position: relative; flex: none; }
+  .info > button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--muted); font: italic 600 15px/1 var(--serif); cursor: pointer; }
+  .info > button:hover, .info > button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+  .pop { position: absolute; right: 0; top: 36px; min-width: 300px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); font-size: 12px; }
+  .pop dt { color: var(--muted); margin-top: 8px; } .pop dt:first-child { margin-top: 0; }
+  .pop dd { margin: 2px 0 0; font-family: var(--mono); overflow-wrap: anywhere; }
+  main { padding: 20px 24px; max-width: 920px; margin: 0 auto; }
+  main.wide { max-width: 1400px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .editor { display: grid; gap: 8px; }
+  .editor textarea { min-height: 120px; }
+  .editor label { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+  .editor select, .editor input { min-width: 0; padding: 6px 8px; }
+  .seg { display: flex; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg button:last-child { border-radius: 0 4px 4px 0; }
+  .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); position: relative; }
+  .tip.wide { white-space: pre-wrap; max-width: 340px; padding: 8px 10px; line-height: 1.4; }
+  .brain { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: start; }
+  .brain .map { position: relative; height: calc(100vh - 140px); min-height: 420px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--accent) 7%, var(--panel)) 0%, var(--panel) 55%, var(--bg) 100%); }
+  .brain aside { max-height: calc(100vh - 140px); overflow-y: auto; padding-right: 6px; scrollbar-color: var(--line) transparent; }
+  .cam { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; }
+  .cam .btn { min-width: 32px; padding: 4px 8px; }
+  .tissue { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; user-select: none; }
+  .tissue.grabbing { cursor: grabbing; }
+  .tissue .dim { opacity: .16; }
+  .tissue .k-global { --c: var(--accent); } .tissue .k-project { --c: var(--moss); } .tissue .k-lang, .tissue .k-stack { --c: var(--stone); }
+  .lobe path { fill: color-mix(in srgb, var(--c) 9%, transparent); stroke: color-mix(in srgb, var(--c) 45%, transparent); stroke-width: 1.2; stroke-dasharray: 2 5; }
+  .lobe text { fill: var(--text); font: 600 15px var(--serif); letter-spacing: .03em; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+  .lobe .n { fill: var(--muted); font: 12px system-ui, sans-serif; }
+  .fibre path { fill: none; stroke: var(--muted); stroke-opacity: .5; stroke-linecap: round; }
+  .fibre.on path { stroke: var(--accent); stroke-opacity: .95; }
+  .fibre .signal { fill: var(--text); }
+  .neuron { cursor: pointer; }
+  .neuron .float { animation: drift var(--t) ease-in-out var(--d) infinite alternate; }
+  .neuron .stubs { transform-box: fill-box; transform-origin: center; animation: sway calc(var(--t) * 1.3) ease-in-out var(--d) infinite alternate; }
+  @keyframes drift { from { transform: translate(calc(var(--dx) * -1), calc(var(--dy) * -1)); } to { transform: translate(var(--dx), var(--dy)); } }
+  @keyframes sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+  .neuron .ring { fill: none; stroke: var(--text); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .neuron.firing { opacity: 1 !important; }
+  .neuron.firing .ring { animation: shock 1.4s ease-out 3; }
+  .neuron.firing .soma { animation: flash .7s ease-in-out 6 alternate; }
+  .neuron.firing .halo { opacity: .45 !important; }
+  .neuron.firing text { display: block; }
+  @keyframes shock { from { transform: scale(1); opacity: .95; } to { transform: scale(4.2); opacity: 0; } }
+  @keyframes flash { from { fill: var(--c); } to { fill: var(--text); } }
+  .fibre.lit { opacity: 1 !important; } .fibre.lit path { stroke: var(--text); stroke-opacity: .9; }
+  .signal.spark { fill: var(--text); } .signal.idle { fill: var(--accent); opacity: .7; }
+  .feed { position: absolute; left: 12px; top: 10px; display: grid; gap: 6px; max-width: min(380px, 70%); pointer-events: none; }
+  .feed div { background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--accent); border-radius: 4px; padding: 6px 10px; font-size: 12px; color: var(--muted); animation: arrive .3s ease-out; }
+  .feed b { color: var(--accent); } .feed span { display: block; color: var(--text); font-size: 13px; margin-top: 2px; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } }
+  .neuron .halo { fill: var(--c); opacity: 0; }
+  .neuron.fired .halo { opacity: .16; animation: breathe 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  .neuron .stubs { stroke: var(--c); stroke-width: 1.6; stroke-linecap: round; fill: none; opacity: .65; }
+  .neuron .soma { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
+  .neuron .core { fill: var(--panel); opacity: .55; }
+  .neuron:hover .soma, .neuron:focus-visible .soma { stroke: var(--text); }
+  .neuron:focus { outline: none; }
+  .neuron.sel .soma { stroke: var(--text); stroke-width: 2.5; }
+  .neuron.sel .halo { opacity: .3; }
+  .neuron text { display: none; fill: var(--text); font-size: 10px; pointer-events: none; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+  .tissue.close .neuron text, .neuron.named text, .neuron:hover text { display: block; }
+  @keyframes breathe { 0%, 100% { transform: scale(.82); } 50% { transform: scale(1.12); } }
+  @media (prefers-reduced-motion: reduce) { .neuron.fired .halo, .neuron .float, .neuron .stubs, .neuron.firing .soma, .feed div { animation: none; } .neuron.firing .ring { animation: none; opacity: .9; transform: scale(1.8); } }
+  .legend { display: grid; gap: 6px; color: var(--muted); font-size: 12px; margin-top: 12px; }
+  .legend span { display: flex; align-items: center; gap: 8px; }
+  .legend i { display: inline-block; border-radius: 50%; background: var(--accent); flex: none; }
+  .legend .soma-s { width: 7px; height: 7px; } .legend .soma-l { width: 13px; height: 13px; margin-left: -4px; }
+  .legend .glow { width: 9px; height: 9px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent); margin: 0 5px; }
+  .legend .line { width: 22px; height: 0; border-radius: 0; background: none; border-top: 2px solid var(--muted); }
+  .memory { display: grid; grid-template-columns: minmax(300px, 440px) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .rules { position: sticky; top: 62px; max-height: calc(100vh - 78px); overflow-y: auto; padding-right: 6px; scrollbar-color: var(--line) transparent; }
+  .rules h3 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 4px 6px; background: var(--bg); font: 600 13px/1.2 var(--serif); letter-spacing: .03em; }
+  .rules h3 small { margin-left: auto; color: var(--muted); font: 12px system-ui, sans-serif; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .dot.k-global { background: var(--accent); } .dot.k-project { background: var(--moss); } .dot.k-lang, .dot.k-stack { background: var(--stone); }
+  .rule { display: block; width: 100%; text-align: left; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-left: 3px solid transparent; border-radius: 4px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
+  .rule:hover { border-color: var(--muted); }
+  .rule.sel { border-color: var(--accent); border-left-color: var(--accent); background: var(--accent-soft); }
+  .rule .txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13.5px; }
+  .rule .meta { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; }
+  .focus > .card:first-child { border-left-color: var(--accent); }
+  .tree { margin-left: 18px; border-left: 2px solid var(--accent); padding: 2px 0 2px 0; }
+  .tree .leaf { position: relative; margin: 0 0 10px 22px; }
+  .tree .leaf::before { content: ""; position: absolute; left: -25px; top: 24px; width: 22px; border-top: 2px solid var(--accent); }
+  .body.click { cursor: pointer; } .body.click:hover { text-decoration: underline; text-decoration-color: var(--accent); }
+  .choose { display: grid; gap: 6px; margin-top: 10px; }
+  .choose textarea { min-height: 90px; }
+  .opt { display: grid; gap: 2px; text-align: left; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; cursor: pointer; }
+  .opt:hover:not(:disabled) { border-color: var(--accent); }
+  .opt:disabled { opacity: .6; cursor: default; }
+  .opt b { font-weight: 600; } .opt span { font-size: 13px; } .opt small { color: var(--muted); font-size: 12px; }
+  .old { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
   .toolbar { display: flex; gap: 8px; margin-bottom: 16px; }
   input[type=search], input[type=text], textarea, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; }
   input[type=search] { flex: 1; }
@@ -46,6 +142,42 @@
   .pill { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 3px; background: var(--moss-soft); color: var(--moss); }
   .pill.inbox { background: var(--warn-soft); color: var(--warn); }
   .pill.rejected, .pill.superseded { background: var(--danger-soft); color: var(--danger); }
+  .pill.archived { background: var(--line); color: var(--muted); }
+  .pill.kind { background: var(--accent-soft); color: var(--accent); }
+  .proposal { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+  .proposal small { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
+  .reason ul { margin: 4px 0 0; padding-left: 18px; }
+  .reason { margin-top: 8px; padding: 6px 10px; border-left: 2px solid var(--accent); background: var(--accent-soft); font-size: 13px; }
+  .used { font-variant-numeric: tabular-nums; }
+  .used b { color: var(--text); font-weight: 600; }
+  .linkbtn { font: inherit; font-size: 12px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+  .history { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 12px; color: var(--muted); }
+  .history table { width: auto; }
+  h2 { font: 600 16px/1.3 var(--serif); letter-spacing: .02em; margin: 28px 0 10px; }
+  h2:first-child { margin-top: 0; }
+  h2 small { font: 12px system-ui, sans-serif; color: var(--muted); letter-spacing: 0; margin-left: 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; }
+  .tile .num { font: 600 26px/1.1 var(--serif); font-variant-numeric: tabular-nums; }
+  .tile .lbl { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .range { display: flex; gap: 4px; margin-left: auto; }
+  .range button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .chart { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px 10px; position: relative; }
+  .chart .plot { display: flex; align-items: flex-end; gap: 2px; height: 130px; border-bottom: 1px solid var(--line); }
+  .chart .col { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 2px; }
+  .chart .bar { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 0; }
+  .chart .col:hover .bar { filter: brightness(1.15); }
+  .chart .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .chart .ymax { position: absolute; top: 4px; left: 16px; color: var(--muted); font-size: 11px; }
+  .tip { position: fixed; z-index: 5; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 5px 8px; border-radius: 4px; white-space: nowrap; }
+  details.tbl { margin-top: 8px; font-size: 12px; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover td { background: var(--accent-soft); }
+  .sorter { margin-left: auto; }
   .tag { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
   .score { font-family: var(--mono); }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
@@ -58,7 +190,7 @@
   .add.open { display: block; }
   .add .row { display: flex; gap: 8px; margin-top: 8px; }
   .error { color: var(--danger); margin-bottom: 12px; }
-  @media (max-width: 700px) { header .meta { display: none; } .layout { grid-template-columns: 1fr; } nav { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } nav button { width: auto; gap: 8px; } .event { grid-template-columns: 1fr; gap: 2px; } }
+  @media (max-width: 700px) { header h1 { display: none; } .brain { grid-template-columns: 1fr; } .brain .map { position: relative; top: 0; height: 60vh; } .brain aside { position: static; max-height: none; } .memory { grid-template-columns: 1fr; } .rules { position: static; max-height: 40vh; } .event { grid-template-columns: 1fr; gap: 2px; } }
 </style>
 </head>
 <body>
@@ -113,16 +245,19 @@
   </g><!--/icon-->
 </symbol></svg>
 <header>
-  <svg class="mark" aria-hidden="true"><use href="#mark"/></svg>
-  <h1>Zure Garuna</h1>
-  <span class="meta" id="meta"></span>
+  <a class="home" id="home" href="#" title="Go to Memory"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><h1>Zure Garuna</h1></a>
+  <nav id="nav" aria-label="Sections"></nav>
+  <div class="info">
+    <button id="infoBtn" aria-label="About this memory" aria-expanded="false" aria-controls="info">i</button>
+    <dl class="pop" id="info" hidden></dl>
+  </div>
 </header>
-<div class="layout">
-  <nav id="nav"></nav>
   <main>
     <div id="error" class="error" hidden></div>
     <div class="toolbar">
       <input type="search" id="q" placeholder="Search memory by meaning…" aria-label="Search memory">
+      <select id="sort" aria-label="Sort notes" hidden><option value="new">Newest first</option><option value="most">Most injected</option><option value="least">Least injected</option><option value="linked">Most linked</option></select>
+      <div class="seg" id="view" role="group" aria-label="How to show memory" hidden><button class="btn" data-view="neurons">Neurons</button><button class="btn" data-view="list">List</button></div>
       <button class="btn" id="addToggle">Add rule</button>
     </div>
     <form class="add" id="addForm">
@@ -135,13 +270,19 @@
     </form>
     <div id="list"></div>
   </main>
-</div>
 <script>
 const TOKEN = "__GARUNA_TOKEN__";
-const TABS = [
-  ["inbox", "Inbox"], ["active", "Active"], ["superseded", "Superseded"], ["rejected", "Rejected"], ["activity", "Activity"],
-];
-let state = { tab: "inbox", notes: [], stats: null, hits: null };
+// "Retired" is everything that is no longer used, whatever the reason (replaced, rejected, put away).
+const TABS = [["active", "Memory"], ["inbox", "Inbox"], ["usage", "Usage"], ["retired", "Retired"], ["activity", "Activity"]];
+const RETIRED = ["superseded", "rejected", "archived"];
+let state = { tab: "active", notes: [], stats: null, hits: null, days: 30, sort: "new", open: {}, links: [], linksFor: "", sel: null, combine: null, view: "neurons", nl: null, vb: null, firing: {}, pulseAt: 0 };
+
+const usageOf = (id) => state.stats?.usage.perNote[id];
+function ago(ts) {
+  const d = Math.floor((Date.now() - Date.parse(ts)) / 86400000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 60 ? `${d} days ago` : `${Math.round(d / 30)} months ago`;
+}
+const VIA = { prompt: "prompt", action: "action", session: "session start" };
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { "content-type": "application/json", "x-garuna-token": TOKEN } });
@@ -156,7 +297,7 @@ function h(tag, attrs = {}, ...kids) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   return el;
 }
 
@@ -176,9 +317,13 @@ function showError(e) {
 
 async function refresh() {
   try {
-    const [stats, notes] = await Promise.all([api("/api/stats"), api("/api/notes")]);
+    const [stats, notes] = await Promise.all([api(`/api/stats?days=${state.days}`), api("/api/notes")]);
     state.stats = stats; state.notes = notes.notes;
-    document.getElementById("meta").textContent = `${stats.storePath} · ${stats.embedding}` + (stats.errors.length ? ` · ${stats.errors.length} unreadable note(s)` : "");
+    document.getElementById("info").replaceChildren(h("dt", {}, "Memory folder"), h("dd", {}, stats.storePath), h("dt", {}, "Matching model (runs on this machine)"), h("dd", {}, stats.embedding),
+      stats.errors.length ? [h("dt", {}, "Problems"), h("dd", {}, `${stats.errors.length} unreadable note(s)`)] : []);
+    // Links between notes only change when the set of active notes does.
+    const sig = state.notes.filter((n) => n.meta.status === "active").map((n) => n.meta.id + n.meta.updated).join();
+    if (sig !== state.linksFor) { state.links = (await api("/api/links")).links; state.linksFor = sig; }
     showError(null);
     render();
   } catch (e) { showError(e); }
@@ -188,7 +333,10 @@ function renderNav() {
   const nav = document.getElementById("nav");
   nav.replaceChildren(...TABS.map(([id, label]) =>
     h("button", { "aria-current": state.tab === id ? "true" : "false", onclick: () => { state.tab = id; state.hits = null; document.getElementById("q").value = ""; render(); } },
-      label, id !== "activity" ? h("span", { class: "count" }, state.stats?.byStatus[id] ?? 0) : null)));
+      label,
+      id === "inbox" ? h("span", { class: "count" }, (state.stats?.byStatus.inbox ?? 0) + (state.stats?.suggestions.length ?? 0))
+        : id === "active" ? h("span", { class: "count" }, state.stats?.byStatus.active ?? 0)
+        : id === "retired" ? h("span", { class: "count" }, RETIRED.reduce((t, k) => t + (state.stats?.byStatus[k] ?? 0), 0)) : null)));
 }
 
 function noteCard(n, score) {
@@ -196,28 +344,142 @@ function noteCard(n, score) {
   const actions = h("div", { class: "actions" });
   const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
   const edit = () => {
-    const ta = h("textarea", {}, n.body);
-    body.replaceWith(ta); ta.focus();
+    const ta = h("textarea", { "aria-label": "Rule" }, n.body);
+    // Where it applies can change too: a project rule that holds everywhere is promoted here.
+    const scopes = [...new Set(["global", ...(state.stats?.scopes || []), n.meta.scope])];
+    const where = h("select", { "aria-label": "Where the rule applies" }, scopes.map((sc) => h("option", { value: sc, selected: sc === n.meta.scope }, sc === "global" ? "Everywhere" : `${sc.split(":")[0] === "project" ? "Project" : "Only for"} ${sc.slice(sc.indexOf(":") + 1)}`)));
+    const tags = h("input", { type: "text", value: (n.meta.tags || []).join(", "), placeholder: "tags, comma separated", "aria-label": "Tags" });
+    body.replaceWith(h("div", { class: "editor" }, ta,
+      h("label", {}, "Applies to", where),
+      h("label", { title: "Short topic words. The tag \"always\" loads the rule at the start of every session instead of matching it to prompts." }, "Tags", tags)));
+    ta.focus();
     actions.replaceChildren(
-      act("Save", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ body: ta.value }) }), "primary"),
-      h("button", { class: "btn", onclick: render }, "Cancel"));
+      act("Save", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ body: ta.value, scope: where.value, tags: tags.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) }) }), "primary"),
+      h("button", { class: "btn", onclick: () => render(true) }, "Cancel"));
   };
   const s = n.meta.status;
   if (s === "inbox") actions.append(act("Approve", () => api(`/api/notes/${n.meta.id}/approve`, { method: "POST" }), "primary"), act("Reject", () => api(`/api/notes/${n.meta.id}/reject`, { method: "POST" }), "danger"));
-  if (s === "active") actions.append(h("button", { class: "btn", onclick: edit }, "Edit"), act("Forget", () => api(`/api/notes/${n.meta.id}/reject`, { method: "POST" }), "danger"));
-  if (s === "rejected" || s === "superseded") actions.append(act("Restore", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) })));
+  if (s === "active") actions.append(h("button", { class: "btn", onclick: edit }, "Edit"), Object.assign(act("Remove", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ status: "archived" }) }), "danger"), { title: "Stop using this rule. It moves to Retired and can be restored." }));
+  // A replaced rule is only restored by undoing its replacement, or it would sit next to the rule that contains it.
+  const replacement = s === "superseded" ? state.notes.find((x) => x.meta.id === n.meta.superseded_by && x.meta.status === "active") : null;
+  if (RETIRED.includes(s) && !replacement) actions.append(act("Restore", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) })));
+  if (s === "archived") actions.append(Object.assign(act("Never learn again", () => api(`/api/notes/${n.meta.id}/reject`, { method: "POST" })), { title: "Keep it retired even if the same lesson comes up in a later session." }));
   const src = n.meta.source || {};
-  return h("div", { class: "card" }, body,
+  const u = usageOf(n.meta.id);
+  const history = h("div", { class: "history", hidden: !state.open[n.meta.id] });
+  const loadHistory = () => api(`/api/notes/${n.meta.id}/usage`).then(({ history: rows }) => history.replaceChildren(
+    rows.length ? h("table", {}, h("tbody", {}, rows.slice(0, 50).map((r) => h("tr", {},
+      h("td", {}, new Date(r.ts).toLocaleString()), h("td", {}, r.agent), h("td", {}, VIA[r.via] || r.via), h("td", { class: "n" }, r.score != null && r.via !== "session" ? `match ${r.score.toFixed(3)}` : "")))))
+      : "Never injected.", rows.length > 50 ? h("div", {}, `…and ${rows.length - 50} earlier`) : null)).catch(showError);
+  if (state.open[n.meta.id]) loadHistory();
+  const used = s === "active" || u
+    ? h("span", { class: "used", title: u ? `prompt ${u.prompt} · action ${u.action} · session start ${u.session} · ${u.sessions} sessions` : "" },
+        u ? ["injected ", h("b", {}, `${u.total}×`), ` · last ${ago(u.last)} `] : "never injected ",
+        u ? h("button", { class: "linkbtn", onclick: () => { state.open[n.meta.id] = !state.open[n.meta.id]; history.hidden = !state.open[n.meta.id]; if (!history.hidden) loadHistory(); } }, "history") : null)
+    : null;
+  // A tidy proposal is one new rule that would replace existing ones: say so before the rule,
+  // and list what it replaces one by one, so the card doesn't read as two unrelated things.
+  const replaced = s === "inbox" ? (n.meta.supersedes || []).map((id) => state.notes.find((x) => x.meta.id === id)).filter(Boolean) : [];
+  const r = s === "inbox" ? n.meta.reason || "" : "";
+  const what = !replaced.length ? null
+    : r.startsWith("Merges") ? `Proposed: one rule in place of these ${replaced.length}`
+    : r.startsWith("Clearer") ? "Proposed: a clearer wording of an existing rule"
+    : r.startsWith("The same rule") ? `Proposed: one global rule in place of ${replaced.length} project rules`
+    : "Proposed: a replacement for an existing rule";
+  return h("div", { class: "card" },
+    what ? h("div", { class: "proposal" }, what, h("small", {}, " · new rule:")) : null,
+    body,
+    replaced.length
+      ? h("div", { class: "reason" }, h("b", {}, `Approve replaces ${replaced.length === 1 ? "this rule" : `these ${replaced.length} rules`}; Reject keeps ${replaced.length === 1 ? "it" : "them"} as ${replaced.length === 1 ? "it is" : "they are"}:`),
+          h("ul", {}, replaced.map((x) => h("li", {}, h("span", { class: "score" }, x.meta.id.slice(-6) + "  "), x.body))),
+          r.startsWith("Merges") ? null : h("div", {}, r))
+      : r ? h("div", { class: "reason" }, r) : null,
     h("div", { class: "row" },
       h("span", { class: "pill " + s }, n.meta.scope),
-      s !== "active" ? h("span", { class: "pill " + s }, s) : null,
+      s !== "active" ? h("span", { class: "pill " + s, title: s === "rejected" ? "Not used, and not learned again" : s === "archived" ? "Not used; can be learned again" : "" }, s === "superseded" ? "replaced" : s) : null,
+      n.meta.kind === "discovery" ? h("span", { class: "pill kind", title: "Something the agent found out the hard way, not something you said" }, "discovery") : null,
+      n.meta.expires ? h("span", { class: "tag", title: "Archived automatically after this day" }, `until ${n.meta.expires}`) : null,
+      used,
       ...(n.meta.tags || []).map((t) => h("span", { class: "tag" }, t)),
       h("span", { title: "extractor confidence" }, `conf ${Number(n.meta.confidence).toFixed(2)}`),
       h("span", {}, [src.agent, src.project, src.date].filter(Boolean).join(" · ")),
-      n.meta.superseded_by ? h("span", {}, `replaced by ${n.meta.superseded_by.slice(-6)}`) : null,
+
       score != null ? h("span", { class: "score" }, `match ${score.toFixed(3)}`) : null,
       h("span", { title: n.meta.id, class: "score" }, n.meta.id.slice(-6)),
-      actions));
+      actions),
+    history);
+}
+
+let tipEl;
+function tip(ev, text, wide) {
+  tipEl ??= document.body.appendChild(h("div", { class: "tip", hidden: true }));
+  tipEl.classList.toggle("wide", !!wide);
+  tipEl.hidden = !text;
+  if (!text) return;
+  if (ev.clientX == null) return;
+  tipEl.textContent = text;
+  tipEl.style.left = Math.min(ev.clientX + 12, window.innerWidth - tipEl.offsetWidth - 8) + "px";
+  tipEl.style.top = (wide ? Math.min(ev.clientY + 16, window.innerHeight - tipEl.offsetHeight - 8) : ev.clientY - 34) + "px";
+}
+
+/** One series (notes injected per day), so one colour and no legend; the table below is the same data. */
+function dailyChart(daily) {
+  const max = Math.max(1, ...daily.map((d) => d.injections));
+  const label = (d) => `${new Date(d.date + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${d.injections} injected · ${d.withHits} of ${d.prompts} prompts got memory`;
+  return h("div", { class: "chart" },
+    h("div", { class: "ymax" }, max),
+    h("div", { class: "plot", role: "img", "aria-label": `Notes injected per day over the last ${daily.length} days, at most ${max} in a day` },
+      daily.map((d) => h("div", { class: "col", onmousemove: (ev) => tip(ev, label(d)), onmouseleave: (ev) => tip(ev, "") },
+        h("div", { class: "bar", style: `height:${(d.injections / max) * 100}%` })))),
+    h("div", { class: "axis" }, h("span", {}, daily[0].date), h("span", {}, daily[Math.floor(daily.length / 2)].date), h("span", {}, "today")),
+    h("details", { class: "tbl" }, h("summary", {}, "Show as table"),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Day"), h("th", { class: "n" }, "Prompts"), h("th", { class: "n" }, "With memory"), h("th", { class: "n" }, "Notes injected"))),
+        h("tbody", {}, daily.slice().reverse().filter((d) => d.prompts || d.injections).map((d) => h("tr", {}, h("td", {}, d.date), h("td", { class: "n" }, d.prompts), h("td", { class: "n" }, d.withHits), h("td", { class: "n" }, d.injections)))))));
+}
+
+function renderUsage(list) {
+  const st = state.stats, us = st.usage;
+  const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
+  const active = state.notes.filter((n) => n.meta.status === "active");
+  const usedNotes = active.filter((n) => (us.perNote[n.meta.id]?.d30 ?? 0) > 0).length;
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "–");
+  const tile = (num, lbl, title) => h("div", { class: "tile", title: title || "" }, h("div", { class: "num" }, num), h("div", { class: "lbl" }, lbl));
+  const range = h("div", { class: "range" }, [7, 30, 90].map((d) => h("button", { class: "btn", "aria-pressed": String(state.days === d), onclick: () => { state.days = d; refresh(); } }, `${d} days`)));
+  const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
+  const open = (id) => { state.tab = "active"; state.view = "list"; state.sel = id; state.open[id] = true; state.hits = null; render(); };
+
+  const rows = active.map((n) => ({ n, u: us.perNote[n.meta.id] })).sort((a, b) => (b.u?.total ?? 0) - (a.u?.total ?? 0) || (a.n.meta.id < b.n.meta.id ? 1 : -1));
+  const ineff = Object.fromEntries(us.ineffective.map((x) => [x.id, x.count]));
+  const noteRow = ({ n, u }) => h("tr", { class: "clickable", title: "Open this note and its history", onclick: () => open(n.meta.id) },
+    h("td", {}, n.body.length > 110 ? n.body.slice(0, 110) + "…" : n.body, ineff[n.meta.id] ? h("div", { style: "color:var(--warn)" }, `⚠ corrected again ${ineff[n.meta.id]}× while injected`) : null),
+    h("td", {}, h("span", { class: "pill" }, n.meta.scope.split(":")[0])),
+    h("td", { class: "n" }, u?.d7 ?? 0), h("td", { class: "n" }, u?.d30 ?? 0), h("td", { class: "n" }, h("b", {}, u?.total ?? 0)),
+    h("td", { class: "n", title: "matched to a prompt / matched to an action / loaded at session start" }, u ? `${u.prompt} / ${u.action} / ${u.session}` : "–"),
+    h("td", { class: "n" }, u?.sessions ?? 0),
+    h("td", { class: "n" }, u ? ago(u.last) : "never"));
+
+  const kids = [
+    h("h2", { style: "display:flex;align-items:center" }, "Injections", h("small", {}, `last ${us.days} days`), range),
+    h("div", { class: "tiles" },
+      tile(us.prompts, "prompts seen", Object.entries(us.byAgent).map(([a, c]) => `${a} ${c}`).join(" · ")),
+      tile(pct(us.promptsWithHits, us.prompts), `got memory (${us.promptsWithHits})`),
+      tile(us.injections, "notes injected", "by prompt, by action and at session start"),
+      tile(us.actionsWithHits, "actions that got a rule", "shell commands and MCP calls matched to a note"),
+      tile(`${usedNotes}/${active.length}`, "active notes used (30 d)")),
+    h("h2", {}, "Notes injected per day"),
+    dailyChart(us.daily),
+    h("h2", {}, "Per note", h("small", {}, "whole history; click a row for each injection")),
+    rows.length ? h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Active note"), h("th", {}, "Scope"), h("th", { class: "n" }, "7 d"), h("th", { class: "n" }, "30 d"), h("th", { class: "n" }, "All"),
+        h("th", { class: "n", title: "matched to a prompt / matched to an action / loaded at session start" }, "Prompt / action / start"), h("th", { class: "n" }, "Sessions"), h("th", { class: "n" }, "Last"))),
+      h("tbody", {}, rows.map(noteRow))) : h("div", { class: "empty" }, mark(), "No active notes yet."),
+    h("h2", {}, "Learning", h("small", {}, `last ${us.days} days`)),
+    h("div", { class: "tiles" },
+      tile(us.learnRuns, "learning runs", us.learnErrors ? `${us.learnErrors} errors` : ""),
+      tile(us.created, "lessons created"),
+      tile(us.duplicates, "already known"),
+      tile(`${us.approved} / ${us.rejected}`, "approved / rejected"),
+      tile(st.byStatus.inbox ?? 0, "waiting for review"))];
+  list.replaceChildren(...kids.flat(Infinity).filter(Boolean));
 }
 
 function renderActivity(list) {
@@ -227,30 +489,403 @@ function renderActivity(list) {
     list.replaceChildren(...events.map((e) => {
       let detail = "";
       if (e.type === "injected") {
-        detail = h("div", {}, `${e.agent}${e.hits.length ? ` — ${e.hits.length} memor${e.hits.length === 1 ? "y" : "ies"}` : " — nothing relevant"}`,
+        detail = h("div", {}, `${e.agent}${e.via === "action" ? ` · before ${e.tool || "an action"}` : e.via === "session" ? " · session start" : ""}${e.hits.length ? ` — ${e.hits.length} memor${e.hits.length === 1 ? "y" : "ies"}` : " — nothing relevant"}`,
           e.hits.length ? h("ul", {}, e.hits.map((hit) => h("li", {}, `${hit.score.toFixed(3)} · ${byId[hit.id]?.body ?? hit.id}`))) : null);
-      } else if (e.type === "learned") detail = `${e.agent} via ${e.extractor}: ${e.created} new, ${e.duplicates} duplicate`;
+      } else if (e.type === "tidy") detail = `${e.expired} expired, ${e.suggestions} suggestions, ${e.proposals} proposals`;
+      else if (e.type === "learned") detail = `${e.agent} via ${e.extractor}: ${e.created} new, ${e.duplicates} duplicate`;
       else detail = [e.id && (byId[e.id]?.body ?? e.id), e.status, e.by && `→ ${byId[e.by]?.body ?? e.by}`, e.via].filter(Boolean).join(" · ");
       return h("div", { class: "event" }, h("time", {}, new Date(e.ts).toLocaleString()), h("span", { class: "type" }, e.type), h("div", {}, detail));
     }));
   }).catch(showError);
 }
 
-function render() {
+/** Everything no longer in use, in one place, each with the reason and the one action that makes sense. */
+function renderRetired(list) {
+  const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
+  const act = (label, fn) => h("button", { class: "btn", onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
+  const retired = state.notes.filter((n) => RETIRED.includes(n.meta.status));
+  // Replaced rules are shown under the rule that took their place, and come back together.
+  const groups = new Map();
+  const loose = [];
+  for (const n of retired) {
+    const by = n.meta.status === "superseded" && byId[n.meta.superseded_by]?.meta.status === "active" ? n.meta.superseded_by : null;
+    if (by) groups.set(by, [...(groups.get(by) || []), n]); else loose.push(n);
+  }
+  const kids = [];
+  if (groups.size) kids.push(h("h2", {}, "Replaced by a newer rule", h("small", {}, "kept as history; the newer rule is the one in use")),
+    [...groups].map(([by, olds]) => h("div", { class: "card" },
+      h("div", { class: "proposal" }, "In use now"), h("div", { class: "body" }, byId[by].body),
+      h("div", { class: "reason" }, h("b", {}, olds.length === 1 ? "It replaced this rule:" : `It replaced these ${olds.length} rules:`), h("ul", {}, olds.map((o) => h("li", {}, o.body)))),
+      h("div", { class: "row" }, h("span", {}, `replaced ${ago(olds[0].meta.updated)}`),
+        h("div", { class: "actions" }, Object.assign(act("Undo", () => api(`/api/notes/${by}/undo`, { method: "POST" })), { title: "Bring the replaced rules back and retire the newer one" }))))));
+  const section = (title, hint, status) => {
+    const items = loose.filter((n) => n.meta.status === status);
+    if (items.length) kids.push(h("h2", {}, title, h("small", {}, hint)), items.map((n) => noteCard(n)));
+  };
+  section("Rejected", "not used, and not learned again", "rejected");
+  section("Removed", "not used; can be learned again", "archived");
+  section("Replaced", "the rule that replaced them is no longer in use", "superseded");
+  list.replaceChildren(...(kids.length ? kids.flat(Infinity) : [h("div", { class: "empty" }, mark(), "Nothing retired.")]));
+}
+
+const scopeKind = (scope) => (["global", "project", "lang", "stack"].includes(scope.split(":")[0]) ? scope.split(":")[0] : "global");
+const scopeLabel = (scope) => (scope === "global" ? "Everywhere" : scope.slice(scope.indexOf(":") + 1));
+const linksOf = (id) => state.links.filter((l) => l.a === id || l.b === id).map((l) => ({ id: l.a === id ? l.b : l.a, score: l.score })).sort((x, y) => y.score - x.score);
+const runThen = (fn) => async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } };
+
+/**
+ * Two rules about the same thing, and the ways to end with one: keep either, let the model
+ * draft a mix, or write it. Every button says what will happen; nothing is saved before Save.
+ */
+function chooser(a, b, opts = {}) {
+  const ids = [a.meta.id, b.meta.id];
+  const box = h("div", { class: "choose" });
+  const busy = h("span", { class: "muted" });
+  const editor = (text) => {
+    const ta = h("textarea", { "aria-label": "The one rule to keep" }, text);
+    box.replaceChildren(h("div", { class: "muted" }, "This one rule replaces both. They move to Retired, where you can undo it."), ta,
+      h("div", { class: "actions" },
+        h("button", { class: "btn primary", onclick: runThen(() => api("/api/combine", { method: "POST", body: JSON.stringify({ ids, text: ta.value }) }).then((n) => { state.sel = n.meta.id; })) }, "Save as the one rule"),
+        h("button", { class: "btn", onclick: () => render(true) }, "Cancel")));
+    ta.focus();
+  };
+  const keep = (n, other, i) => h("button", { class: "opt", onclick: runThen(() => api("/api/combine", { method: "POST", body: JSON.stringify({ ids, keep: n.meta.id }) }).then(() => { state.sel = n.meta.id; })) },
+    h("b", {}, `Keep rule ${i}`), h("span", {}, n.body), h("small", {}, `Rule ${i === 1 ? 2 : 1} is removed (it stays in Retired).`));
+  box.append(
+    keep(a, b, 1), keep(b, a, 2),
+    h("button", { class: "opt", onclick: async (ev) => {
+      const btn = ev.currentTarget; btn.disabled = true; busy.textContent = "Writing a draft… (about 10 seconds)";
+      state.busy = true; // the page must not redraw under a request that will fill this box
+      try { editor((await api("/api/combine/propose", { method: "POST", body: JSON.stringify({ ids }) })).text || a.body); } catch (e) { showError(e); busy.textContent = ""; btn.disabled = false; } finally { state.busy = false; }
+    } }, h("b", {}, "Propose one rule mixing both"), h("small", {}, "A draft you can edit before saving. Nothing changes until you save.")),
+    h("button", { class: "opt", onclick: () => editor(a.body) }, h("b", {}, "Write it myself"), h("small", {}, "Starts from rule 1.")),
+    opts.leave ? h("button", { class: "opt", onclick: opts.leave }, h("b", {}, "Leave both as they are"), h("small", {}, "Don't ask about this pair again.")) : h("button", { class: "opt", onclick: () => { state.combine = null; render(true); } }, h("b", {}, "Cancel")),
+    busy);
+  return box;
+}
+
+/** A decision from upkeep (garuna tidy), shown in the inbox next to new lessons. */
+function decisionCard(sg) {
+  // Conflicts recorded before `other` existed only name the second rule in their text.
+  const otherId = sg.other || (sg.kind === "conflict" && /same as (\w{6})/.exec(sg.detail)?.[1]);
+  const n = state.notes.find((x) => x.meta.id === sg.id), other = otherId && state.notes.find((x) => x.meta.id.endsWith(otherId) && x.meta.status === "active");
+  if (!n || n.meta.status !== "active" || (sg.kind === "conflict" && !other)) return null;
+  const dismiss = runThen(() => api("/api/suggestions/dismiss", { method: "POST", body: JSON.stringify({ id: sg.id, kind: sg.kind }) }));
+  if (sg.kind === "conflict" && other)
+    return h("div", { class: "card" }, h("div", { class: "proposal" }, "Two rules disagree", h("small", {}, " · choose how to end with one")), chooser(n, other, { leave: dismiss }));
+  const remove = runThen(() => api(`/api/notes/${sg.id}`, { method: "PATCH", body: JSON.stringify({ status: "archived" }) }).then(() => api("/api/suggestions/dismiss", { method: "POST", body: JSON.stringify({ id: sg.id, kind: sg.kind }) })));
+  const unused = sg.kind === "unused";
+  return h("div", { class: "card" },
+    h("div", { class: "proposal" }, unused ? "A rule nobody needed" : "A rule used in almost every session"), h("div", { class: "body" }, n.body),
+    h("div", { class: "reason" }, sg.detail),
+    h("div", { class: "choose" },
+      h("button", { class: "opt", onclick: remove }, h("b", {}, unused ? "Remove it" : "Remove it from here"), h("small", {}, unused ? "It stops being used and stays in Retired." : "Do this after writing it in the file it names; it stays in Retired.")),
+      h("button", { class: "opt", onclick: dismiss }, h("b", {}, "Keep using it"), h("small", {}, "Don't suggest this again."))));
+}
+
+/** The chosen rule with the rules linked to it; clicking a linked rule moves there. Shared by both memory views. */
+function focusPane(sel, byId, links, go) {
+  const ls = links(sel.meta.id);
+  return h("div", { class: "focus" }, noteCard(sel),
+    ls.length
+      ? [h("h2", {}, "Linked to this rule", h("small", {}, "click one to go there")),
+         h("div", { class: "tree" }, ls.map((l) => {
+           const o = byId[l.id];
+           if (state.combine === o.meta.id) return h("div", { class: "card leaf" }, h("div", { class: "proposal" }, "End with one rule", h("small", {}, " · rule 1 is the one above, rule 2 is this one")), chooser(sel, o));
+           return h("div", { class: "card leaf" },
+             h("div", { class: "body click", onclick: () => go(o.meta.id), role: "link", tabindex: 0, onkeydown: (ev) => { if (ev.key === "Enter") go(o.meta.id); } }, o.body),
+             h("div", { class: "row" }, h("span", { class: "pill" }, scopeLabel(o.meta.scope)), h("span", { title: `similarity ${l.score}` }, l.score >= 0.92 ? "very close" : l.score >= 0.9 ? "close" : "related"),
+               h("div", { class: "actions" }, h("button", { class: "btn", title: "Keep one of the two, or replace both with one rule", onclick: () => { state.combine = o.meta.id; render(); } }, "Make these one rule"))));
+         }))]
+      : h("p", { class: "muted" }, "No other rule is close to this one."));
+}
+
+/** Memory as a readable list: every rule on the left, grouped by where it applies; the chosen rule on the right. */
+function renderMemory(list) {
+  const notes = state.notes.filter((n) => n.meta.status === "active");
+  if (!notes.length) return list.replaceChildren(h("div", { class: "empty" }, mark(), "No rules in use yet."));
+  const byId = Object.fromEntries(notes.map((n) => [n.meta.id, n]));
+  const links = (id) => linksOf(id).filter((l) => byId[l.id]);
+  const total = (n) => usageOf(n.meta.id)?.total ?? 0;
+  const found = state.hits ? state.hits.filter((x) => byId[x.id]).map((x) => x.id) : null;
+  let shown = found ? found.map((id) => byId[id]) : notes.slice();
+  if (!found && state.sort === "most") shown.sort((a, b) => total(b) - total(a));
+  if (!found && state.sort === "least") shown.sort((a, b) => total(a) - total(b));
+  if (!found && state.sort === "linked") shown.sort((a, b) => links(b.meta.id).length - links(a.meta.id).length);
+  if (!byId[state.sel] || (found && !found.includes(state.sel))) state.sel = shown[0]?.meta.id ?? null;
+  const go = (id) => { state.sel = id; state.combine = null; render(); };
+
+  const row = (n) => {
+    const k = links(n.meta.id).length, t = total(n);
+    return h("button", { class: "rule" + (state.sel === n.meta.id ? " sel" : ""), "aria-current": String(state.sel === n.meta.id), onclick: () => go(n.meta.id) },
+      h("span", { class: "txt" }, n.body),
+      h("span", { class: "meta" }, k ? `${k} linked` : "no links", " · ", t ? `used ${t}×` : "not used yet", n.meta.kind === "discovery" ? " · found by the agent" : ""));
+  };
+  const scopes = [...new Set(shown.map((n) => n.meta.scope))].sort((a, b) => (a === "global" ? -1 : b === "global" ? 1 : a.localeCompare(b)));
+  const left = h("div", { class: "rules" }, found
+    ? [h("h3", {}, `${shown.length} matching`), shown.map(row)]
+    : scopes.map((sc) => { const g = shown.filter((n) => n.meta.scope === sc); return [h("h3", { title: sc }, h("i", { class: `dot k-${scopeKind(sc)}` }), scopeLabel(sc), h("small", {}, g.length)), g.map(row)]; }));
+  const sel = byId[state.sel];
+  list.replaceChildren(h("div", { class: "memory" }, left, sel ? focusPane(sel, byId, links, go) : h("div", {})));
+  left.querySelector(".rule.sel")?.scrollIntoView({ block: "nearest" });
+}
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function sv(tag, attrs = {}, ...kids) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else if (v != null && v !== false) el.setAttribute(k, v);
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+/** A number in [0, 1) that is always the same for the same id: the picture must not change between visits. */
+const seeded = (id, salt) => { let x = salt | 0; for (const c of id) x = (Math.imul(x, 31) + c.charCodeAt(0)) >>> 0; return (x % 10007) / 10007; };
+
+/**
+ * Where everything goes. Each place rules apply to is a region; "Everywhere" sits in the middle
+ * and the others pack around it. Inside a region the neurons follow a sunflower spiral, the most
+ * connected in the middle, so they never overlap and nothing has to be simulated.
+ */
+function neuronLayout(notes, linkCount) {
+  const sig = notes.map((n) => n.meta.id + n.meta.scope).join() + "|" + state.links.length;
+  if (state.nl?.sig === sig) return state.nl;
+  const STEP = 44;
+  const scopes = [...new Set(notes.map((n) => n.meta.scope))].sort((a, b) => (a === "global" ? -1 : b === "global" ? 1 : notes.filter((n) => n.meta.scope === b).length - notes.filter((n) => n.meta.scope === a).length || a.localeCompare(b)));
+  const regions = scopes.map((sc, i) => {
+    const members = notes.filter((n) => n.meta.scope === sc).sort((a, b) => linkCount(b.meta.id) - linkCount(a.meta.id) || (a.meta.id < b.meta.id ? -1 : 1));
+    const a = (i / Math.max(1, scopes.length - 1)) * 2 * Math.PI + 0.6;
+    return { scope: sc, members, r: Math.max(70, STEP * Math.sqrt(members.length) + 34), x: i === 0 ? 0 : Math.cos(a) * 400, y: i === 0 ? 0 : Math.sin(a) * 300, fixed: i === 0 };
+  });
+  for (let it = 0; it < 400; it++) for (let i = 0; i < regions.length; i++) {
+    const A = regions[i];
+    if (!A.fixed) { A.x -= A.x * 0.02; A.y -= A.y * 0.03; }
+    for (let j = i + 1; j < regions.length; j++) {
+      const B = regions[j], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 1, want = A.r + B.r + 46;
+      if (d >= want) continue;
+      const push = (want - d) / d, wa = A.fixed ? 0 : B.fixed ? 1 : 0.5;
+      A.x -= dx * push * wa; A.y -= dy * push * wa; B.x += dx * push * (1 - wa); B.y += dy * push * (1 - wa);
+    }
+  }
+  const pos = {};
+  for (const R of regions) R.members.forEach((n, i) => {
+    const rad = STEP * Math.sqrt(i + 0.35), th = i * 2.399963 + seeded(R.scope, 3) * 6.28;
+    pos[n.meta.id] = { x: R.x + Math.cos(th) * rad, y: R.y + Math.sin(th) * rad };
+  });
+  const pad = 40, x0 = Math.min(...regions.map((R) => R.x - R.r)) - pad, y0 = Math.min(...regions.map((R) => R.y - R.r)) - pad - 20;
+  const box = [x0, y0, Math.max(...regions.map((R) => R.x + R.r)) + pad - x0, Math.max(...regions.map((R) => R.y + R.r)) + pad - y0];
+  state.vb = null;
+  return (state.nl = { sig, regions, pos, box });
+}
+
+/** The outline of a region: a circle that wobbles a little, so it reads as tissue, not as a chart. */
+function lobePath(R) {
+  const pts = [];
+  for (let i = 0; i < 14; i++) {
+    const t = (i / 14) * 2 * Math.PI, r = R.r * (1 + 0.05 * Math.sin(3 * t + seeded(R.scope, 5) * 6) + 0.035 * Math.sin(5 * t + seeded(R.scope, 9) * 6));
+    pts.push([R.x + Math.cos(t) * r, R.y + Math.sin(t) * r]);
+  }
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  let d = `M${mid(pts[13], pts[0]).join(" ")}`;
+  for (let i = 0; i < 14; i++) d += ` Q${pts[i].join(" ")} ${mid(pts[i], pts[(i + 1) % 14]).join(" ")}`;
+  return d + "Z";
+}
+
+/**
+ * Memory drawn as nervous tissue. A rule is a neuron: it grows with use and glows if it fired
+ * this week. Regions are where rules apply. A fibre joins two rules about related things, and
+ * the chosen neuron sends signals down its fibres to the ones it is linked to.
+ */
+function renderNeurons(list, force) {
+  const notes = state.notes.filter((n) => n.meta.status === "active");
+  if (!notes.length) return list.replaceChildren(h("div", { class: "empty" }, mark(), "No rules in use yet."));
+  const byId = Object.fromEntries(notes.map((n) => [n.meta.id, n]));
+  const links = (id) => linksOf(id).filter((l) => byId[l.id]);
+  const sim = state.links.filter((l) => byId[l.a] && byId[l.b]);
+  if (state.sel && !byId[state.sel]) state.sel = null;
+  const found = state.hits ? new Set(state.hits.map((x) => x.id)) : null;
+  const usage = (id) => usageOf(id);
+  const sig = JSON.stringify([notes.map((n) => [n.meta.id, n.meta.updated, usage(n.meta.id)?.total ?? 0]), sim.length, state.sel, state.combine, state.hits && [...found]]);
+  if (!force && list.firstChild?.dataset?.sig === sig) return; // nothing changed: leave the picture (and its motion) alone
+  const L = neuronLayout(notes, (id) => links(id).length), P = L.pos;
+  const near = new Set(state.sel ? [state.sel, ...links(state.sel).map((l) => l.id)] : []);
+  const lit = (id) => (found ? found.has(id) : state.sel ? near.has(id) : true);
+  const go = (id) => { state.sel = state.sel === id ? null : id; state.combine = null; render(); };
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The same curve whichever end it is drawn from, so a signal can leave from either neuron.
+  const fibre = (l, from = l.a) => {
+    const a = P[l.a], b = P[l.b], dx = b.x - a.x, dy = b.y - a.y, bend = (seeded(l.a + l.b, 11) - 0.5) * 0.5;
+    const c = `${(a.x + b.x) / 2 - dy * bend} ${(a.y + b.y) / 2 + dx * bend}`;
+    return from === l.a ? `M${a.x} ${a.y} Q${c} ${b.x} ${b.y}` : `M${b.x} ${b.y} Q${c} ${a.x} ${a.y}`;
+  };
+  const words = (t) => { const w = t.replace(/[`*#]/g, "").split(/\s+/).slice(0, 4).join(" "); return w.length > 26 ? w.slice(0, 25) + "…" : w; };
+  const week = Date.now() - 7 * 86400000;
+
+  const svg = sv("svg", { class: "tissue", role: "group", "aria-label": `${notes.length} rules as neurons in ${L.regions.length} regions, with ${sim.length} fibres between related rules` },
+    L.regions.map((R) => sv("g", { class: `lobe k-${scopeKind(R.scope)}` + (state.sel && byId[state.sel].meta.scope !== R.scope && ![...near].some((id) => byId[id].meta.scope === R.scope) ? " dim" : "") },
+      sv("path", { d: lobePath(R) }), sv("text", { x: R.x, y: R.y - R.r - 8, "text-anchor": "middle" }, scopeLabel(R.scope), sv("tspan", { class: "n" }, `  ${R.members.length}`)))),
+    sim.map((l) => {
+      const on = state.sel && (l.a === state.sel || l.b === state.sel), d = fibre(l);
+      const from = on ? fibre(l, state.sel) : d;
+      return sv("g", { class: "fibre" + (on ? " on" : state.sel || found ? " dim" : ""), "data-a": l.a, "data-b": l.b, "data-ab": fibre(l, l.a), "data-ba": fibre(l, l.b) },
+        sv("path", { d, "stroke-width": 0.8 + (l.score - 0.86) * 22 }),
+        on && !calm ? sv("circle", { r: 2.6, class: "signal" }, sv("animateMotion", { dur: `${1.4 + seeded(l.a + l.b, 2)}s`, repeatCount: "indefinite", path: from })) : null);
+    }),
+    notes.map((n) => {
+      const id = n.meta.id, u = usage(id), r = Math.min(15, 6.5 + 2.4 * Math.sqrt(u?.total ?? 0)), kind = scopeKind(n.meta.scope), k = links(id).length;
+      const stubs = Array.from({ length: 5 }, (_, i) => { const t = seeded(id, 20 + i) * 6.28, len = r + 4 + seeded(id, 40 + i) * 9; return `M${Math.cos(t) * r * 0.8} ${Math.sin(t) * r * 0.8}L${Math.cos(t) * len} ${Math.sin(t) * len}`; }).join("");
+      const tipText = `${n.body}\n\n${scopeLabel(n.meta.scope)} · ${u?.total ? `used ${u.total}×` : "not used yet"} · ${k ? `${k} linked` : "no links"}`;
+      return sv("g", { class: `neuron k-${kind}` + (state.sel === id ? " sel" : "") + (lit(id) ? "" : " dim") + (near.has(id) || found?.has(id) ? " named" : "") + (u?.last && Date.parse(u.last) > week ? " fired" : ""),
+        transform: `translate(${P[id].x} ${P[id].y})`, "data-id": id, tabindex: 0, role: "button", "aria-label": `${n.body} (${scopeLabel(n.meta.scope)}, used ${u?.total ?? 0} times, ${k} linked)`, "aria-pressed": String(state.sel === id),
+        onclick: () => { if (!state.dragged) go(id); }, onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(id); } },
+        onmousemove: (ev) => tip(ev, tipText, true), onmouseleave: (ev) => tip(ev, "") },
+        // The inner group drifts a little, each neuron at its own pace, so the tissue looks alive.
+        sv("g", { class: "float", style: `--dx:${((seeded(id, 61) - 0.5) * 5).toFixed(1)}px;--dy:${((seeded(id, 67) - 0.5) * 5).toFixed(1)}px;--t:${(5 + seeded(id, 71) * 5).toFixed(1)}s;--d:-${(seeded(id, 73) * 8).toFixed(1)}s` },
+          sv("circle", { class: "ring", r: r + 2 }), sv("circle", { class: "halo", r: r + 9 }), sv("path", { class: "stubs", d: stubs }), sv("circle", { class: "soma", r }), sv("circle", { class: "core", r: r * 0.38 })),
+        sv("text", { y: r + 14, "text-anchor": "middle" }, words(n.body)));
+    }));
+
+  // Camera: wheel to zoom at the pointer, drag to move. Names appear once there is room for them.
+  const setView = (vb) => { state.vb = vb; svg.setAttribute("viewBox", vb.join(" ")); svg.classList.toggle("close", L.box[2] / vb[2] >= 1.5); };
+  const fit = (R) => setView(R ? [R.x - R.r - 60, R.y - R.r - 70, R.r * 2 + 120, R.r * 2 + 130] : L.box.slice());
+  setView(state.vb || L.box.slice());
+  const at = (ev) => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+  const zoom = (f, p) => { const [x, y, w, hh] = state.vb, nw = Math.min(L.box[2] * 1.4, Math.max(L.box[2] / 8, w * f)), s = nw / w; p ??= { x: x + w / 2, y: y + hh / 2 }; setView([p.x - (p.x - x) * s, p.y - (p.y - y) * s, nw, hh * s]); };
+  svg.addEventListener("wheel", (ev) => { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.12 : 0.89, at(ev)); }, { passive: false });
+  let drag = null;
+  const via = (inv, ev) => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(inv); };
+  svg.addEventListener("pointerdown", (ev) => { const inv = svg.getScreenCTM().inverse(); drag = { x: ev.clientX, y: ev.clientY, vb: state.vb.slice(), inv, from: via(inv, ev) }; state.dragged = false; });
+  svg.addEventListener("pointermove", (ev) => {
+    if (!drag) return;
+    if (!state.dragged && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 5) return;
+    state.dragged = true; svg.setPointerCapture(ev.pointerId); svg.classList.add("grabbing"); tip(ev, "");
+    const now = via(drag.inv, ev);
+    setView([drag.vb[0] - (now.x - drag.from.x), drag.vb[1] - (now.y - drag.from.y), drag.vb[2], drag.vb[3]]);
+  });
+  const drop = () => { drag = null; svg.classList.remove("grabbing"); setTimeout(() => { state.dragged = false; }, 0); };
+  svg.addEventListener("pointerup", drop); svg.addEventListener("pointercancel", drop);
+
+  const top = notes.slice().sort((a, b) => links(b.meta.id).length - links(a.meta.id).length).slice(0, 5).filter((n) => links(n.meta.id).length);
+  const sel = byId[state.sel];
+  const aside = h("aside", {}, sel
+    ? [h("button", { class: "linkbtn", onclick: () => go(sel.meta.id) }, "← Whole memory"), focusPane(sel, byId, links, (id) => { state.sel = id; state.combine = null; render(); })]
+    : [h("div", { class: "card" },
+        h("div", { class: "body" }, `${notes.length} rules, ${sim.length} links between them.`),
+        h("div", { class: "muted", style: "margin-top:6px" }, "Each neuron is a rule. Hover one to read it, click it to open it and see its signals travel to the rules it is linked to. Scroll to zoom, drag to move."),
+        h("div", { class: "legend" },
+          h("span", {}, h("i", { class: "soma-s" }), h("i", { class: "soma-l" }), "bigger: used more often"),
+          h("span", {}, h("i", { class: "glow" }), "glowing: used this week"),
+          h("span", {}, h("i", { class: "line" }), "fibre: two rules about related things"))),
+      h("h2", {}, "Regions", h("small", {}, "where rules apply; click to go there")),
+      L.regions.map((R) => h("button", { class: "rule", onclick: () => fit(R) }, h("span", { class: "txt" }, h("i", { class: `dot k-${scopeKind(R.scope)}`, style: "display:inline-block;margin-right:8px" }), scopeLabel(R.scope)), h("span", { class: "meta" }, `${R.members.length} rule${R.members.length === 1 ? "" : "s"}`))),
+      top.length ? [h("h2", {}, "Most connected"), top.map((n) => h("button", { class: "rule", onclick: () => go(n.meta.id) }, h("span", { class: "txt" }, n.body), h("span", { class: "meta" }, `${links(n.meta.id).length} linked`)))] : null]);
+  const controls = h("div", { class: "cam" },
+    h("button", { class: "btn", "aria-label": "Zoom in", onclick: () => zoom(0.75) }, "+"), h("button", { class: "btn", "aria-label": "Zoom out", onclick: () => zoom(1.33) }, "−"), h("button", { class: "btn", onclick: () => fit() }, "Fit"));
+  const feed = h("div", { class: "feed", "aria-live": "polite" });
+  const wrap = h("div", { class: "brain" }, h("div", { class: "map" }, svg, feed, controls), aside);
+  wrap.dataset.sig = sig;
+  list.replaceChildren(wrap);
+  tip({}, "");
+  for (const [id, f] of Object.entries(state.firing)) if (f.until > Date.now()) fire(id, f, true);
+}
+
+/** One signal travelling a fibre once. */
+function signal(svg, path, cls, seconds) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const move = sv("animateMotion", { dur: `${seconds}s`, begin: "indefinite", fill: "freeze", path });
+  const dot = sv("circle", { r: cls === "spark" ? 3.4 : 2, class: "signal " + cls }, move);
+  svg.append(dot);
+  move.beginElement();
+  setTimeout(() => dot.remove(), seconds * 1000 + 60);
+}
+
+/** A rule was just put into an agent's context: its neuron fires and sends signals to the ones it is linked to. */
+function fire(id, f, again) {
+  const svg = document.querySelector(".tissue"), el = svg?.querySelector(`.neuron[data-id="${id}"]`);
+  if (!el) return;
+  el.classList.add("firing");
+  setTimeout(() => el.classList.remove("firing"), Math.max(0, f.until - Date.now()));
+  if (again) return;
+  for (const g of svg.querySelectorAll(`.fibre[data-a="${id}"], .fibre[data-b="${id}"]`)) {
+    g.classList.add("lit"); setTimeout(() => g.classList.remove("lit"), 2600);
+    for (const delay of [0, 500, 1000]) setTimeout(() => signal(svg, g.dataset.a === id ? g.dataset.ab : g.dataset.ba, "spark", 1.3), delay);
+  }
+  const n = state.notes.find((x) => x.meta.id === id), feed = document.querySelector(".feed");
+  if (!n || !feed) return;
+  const how = f.agent === "preview" ? "preview" : `${f.agent}${f.via === "action" ? ", before an action" : f.via === "session" ? ", session start" : ""}`;
+  const line = h("div", {}, h("b", {}, "Used just now"), ` · ${how}`, h("span", {}, n.body.length > 110 ? n.body.slice(0, 110) + "…" : n.body));
+  feed.prepend(line);
+  while (feed.children.length > 3) feed.lastChild.remove();
+  setTimeout(() => line.remove(), 9000);
+}
+
+/** Watches for injections while the neurons are on screen, and keeps a few idle signals moving. */
+async function pulse() {
+  if (document.hidden || state.tab !== "active" || state.view === "list" || !document.querySelector(".tissue")) return;
+  try {
+    const res = await api(`/api/pulse?since=${state.pulseAt || ""}`);
+    state.pulseAt = res.now;
+    for (const f of res.fired) { state.firing[f.id] = { ...f, until: Date.now() + 4200 }; fire(f.id, state.firing[f.id]); }
+  } catch {}
+}
+setInterval(pulse, 2000);
+setInterval(() => {
+  const svg = document.querySelector(".tissue");
+  if (document.hidden || !svg || state.sel) return;
+  const fibres = svg.querySelectorAll(".fibre:not(.dim)");
+  if (!fibres.length) return;
+  const g = fibres[Math.floor(Math.random() * fibres.length)];
+  signal(svg, Math.random() < 0.5 ? g.dataset.ab : g.dataset.ba, "idle", 2.4);
+}, 900);
+
+function render(force) {
   renderNav();
   const list = document.getElementById("list");
-  if (state.tab === "activity" && !state.hits) return renderActivity(list);
+  const memory = state.tab === "active";
+  document.querySelector("main").classList.toggle("wide", memory);
+  document.querySelector(".toolbar").hidden = state.tab === "usage" || state.tab === "activity" || state.tab === "retired";
+  document.getElementById("sort").hidden = !memory || state.view !== "list" || !!state.hits;
+  if (state.tab === "activity") return renderActivity(list);
+  if (state.tab === "usage") return renderUsage(list);
+  if (state.tab === "retired") return renderRetired(list);
+  document.getElementById("view").hidden = !memory;
+  for (const b of document.querySelectorAll("#view button")) b.setAttribute("aria-pressed", String(b.dataset.view === state.view));
+  if (memory) return state.view === "list" || state.hits?.length === 0 ? renderMemory(list) : renderNeurons(list, force === true);
   let items;
   if (state.hits) {
     const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
     items = state.hits.filter((x) => byId[x.id]).map((x) => noteCard(byId[x.id], x.score));
   } else {
-    items = state.notes.filter((n) => n.meta.status === state.tab).map((n) => noteCard(n));
+    // Inbox: decisions about rules already in use first, then new lessons waiting for review.
+    items = [...state.stats.suggestions.map(decisionCard).filter(Boolean), ...state.notes.filter((n) => n.meta.status === "inbox").map((n) => noteCard(n))];
   }
-  const emptyText = state.hits ? "No matching memories." : state.tab === "inbox" ? "Inbox is empty. New low-confidence lessons land here for review." : "Nothing here yet.";
-  list.replaceChildren(...(items.length ? items : [h("div", { class: "empty" }, mark(), emptyText)]));
+  if (!state.hits && state.tab === "inbox") items.unshift(tidyBar());
+  const hasCards = items.some((x) => !x.classList.contains("tidy"));
+  const emptyText = state.hits ? "No matching memories." : "Nothing to review. New lessons you should check, and decisions about your rules, show up here.";
+  list.replaceChildren(...items, ...(hasCards ? [] : [h("div", { class: "empty" }, mark(), emptyText)]));
 }
 
+/** Upkeep runs by itself once a day after a session is learned from; this runs it now. */
+function tidyBar() {
+  const t = state.stats.tidy, msg = h("span", {});
+  const when = t.at ? (Date.now() - t.at < 90000 ? "just now" : Date.now() - t.at < 86400000 ? `${Math.max(1, Math.round((Date.now() - t.at) / 3600000))} h ago` : ago(new Date(t.at).toISOString())) : "never";
+  msg.textContent = state.tidyMsg || `Looks for rules that disagree, repeat each other, expired or are never used. ${t.auto ? "Runs by itself once a day after a session" : "Automatic runs are off (tidy.auto)"}; last run ${when}.`;
+  const btn = h("button", { class: "btn", onclick: async () => {
+    btn.disabled = true; state.busy = true; msg.textContent = "Checking your rules… this can take a minute.";
+    try {
+      const r = await api("/api/tidy", { method: "POST" });
+      const found = r.suggestions + r.proposals;
+      state.tidyMsg = found || r.expired ? `Done: ${found} thing${found === 1 ? "" : "s"} to decide${r.expired ? `, ${r.expired} expired rule${r.expired === 1 ? "" : "s"} retired` : ""}.` : "Done: nothing to tidy.";
+    } catch (e) { showError(e); } finally { state.busy = false; await refresh(); }
+  } }, "Tidy up now");
+  return h("div", { class: "tidy" }, btn, msg);
+}
+
+document.getElementById("home").addEventListener("click", (ev) => { ev.preventDefault(); state.tab = "active"; state.view = "neurons"; state.sel = null; state.hits = null; state.vb = null; document.getElementById("q").value = ""; render(); });
+for (const b of document.querySelectorAll("#view button")) b.addEventListener("click", () => { state.view = b.dataset.view; render(); });
+const infoBtn = document.getElementById("infoBtn"), infoPop = document.getElementById("info");
+infoBtn.addEventListener("click", (ev) => { ev.stopPropagation(); infoPop.hidden = !infoPop.hidden; infoBtn.setAttribute("aria-expanded", String(!infoPop.hidden)); });
+document.addEventListener("click", (ev) => { if (!infoPop.hidden && !infoPop.contains(ev.target)) { infoPop.hidden = true; infoBtn.setAttribute("aria-expanded", "false"); } });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !infoPop.hidden) { infoPop.hidden = true; infoBtn.setAttribute("aria-expanded", "false"); infoBtn.focus(); } });
+document.getElementById("sort").addEventListener("change", (ev) => { state.sort = ev.target.value; render(); });
 let searchTimer;
 document.getElementById("q").addEventListener("input", (ev) => {
   clearTimeout(searchTimer);
@@ -276,7 +911,7 @@ document.getElementById("addForm").addEventListener("submit", async (ev) => {
   } catch (e) { showError(e); }
 });
 refresh();
-setInterval(() => { if (!document.hidden && !document.activeElement?.matches("textarea, input")) refresh(); }, 10000);
+setInterval(() => { if (!document.hidden && !state.busy && !document.querySelector(".editor") && !document.activeElement?.matches("textarea, input, select")) refresh(); }, 10000);
 </script>
 </body>
 </html>

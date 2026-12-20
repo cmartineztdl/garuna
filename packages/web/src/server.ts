@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { computeStats, ensureToken, Garuna, type Status, STATUSES, type StoredNote } from "@zure-garuna/core";
+import { computeStats, dismissSuggestion, ensureToken, Garuna, noteHistory, readSuggestions, type Status, STATUSES, type StoredNote } from "@zure-garuna/core";
 
 const HTML_PATH = new URL("./dashboard.html", import.meta.url);
 const ICON_PATH = new URL("./garuna.svg", import.meta.url);
@@ -53,12 +53,16 @@ export function createHandler(g: Garuna, token: string, port: number) {
 
     try {
       const body = req.method === "GET" ? {} : ((await req.json().catch(() => ({}))) as Record<string, any>);
-      const m = /^\/api\/notes\/([0-9A-Za-z_-]+)(?:\/(approve|reject))?$/.exec(url.pathname);
+      const m = /^\/api\/notes\/([0-9A-Za-z_-]+)(?:\/(approve|reject|usage|undo))?$/.exec(url.pathname);
 
       if (url.pathname === "/api/inject" && req.method === "POST") {
         if (typeof body.prompt !== "string" || typeof body.cwd !== "string") return err(400, "prompt and cwd required");
         const session = typeof body.session === "string" ? body.session : undefined;
         return json({ block: await g.inject({ prompt: body.prompt, cwd: body.cwd, agent: String(body.agent ?? "unknown"), session, dedupe: body.dedupe === true }) });
+      }
+      if (url.pathname === "/api/action" && req.method === "POST") {
+        if (typeof body.tool !== "string" || typeof body.cwd !== "string") return err(400, "tool and cwd required");
+        return json(await g.injectAction({ tool: body.tool, input: body.input, cwd: body.cwd, agent: String(body.agent ?? "unknown"), session: typeof body.session === "string" ? body.session : undefined }));
       }
       if (url.pathname === "/api/session/reset" && req.method === "POST") {
         if (typeof body.session !== "string") return err(400, "session required");
@@ -75,7 +79,32 @@ export function createHandler(g: Garuna, token: string, port: number) {
         const n = g.store.create({ body: body.body.trim(), scope: String(body.scope ?? "global"), tags: Array.isArray(body.tags) ? body.tags.map(String) : [], source: { agent: "dashboard", date: new Date().toISOString().slice(0, 10) } });
         return json(view(n), 201);
       }
-      if (m && m[2] && req.method === "POST") {
+      if (m && m[2] === "usage" && req.method === "GET") return json({ history: noteHistory(g.store, m[1]!) });
+      if (m && m[2] === "undo" && req.method === "POST") return json(await g.undoReplace(m[1]!));
+      if (url.pathname === "/api/combine/propose" && req.method === "POST") {
+        if (!Array.isArray(body.ids) || body.ids.length < 2) return err(400, "ids required");
+        return json({ text: await g.proposeCombined(body.ids.map(String)) });
+      }
+      if (url.pathname === "/api/combine" && req.method === "POST") {
+        if (!Array.isArray(body.ids) || (typeof body.keep !== "string" && typeof body.text !== "string")) return err(400, "ids and keep or text required");
+        return json(view(await g.combine(body.ids.map(String), typeof body.keep === "string" ? { keep: body.keep } : { text: body.text })));
+      }
+      // What was just put into an agent's context, for the dashboard to light up as it happens.
+      // The log is shared by every garuna process, so cold hooks and other agents show too.
+      if (url.pathname === "/api/pulse" && req.method === "GET") {
+        const since = Number(url.searchParams.get("since")) || Date.now();
+        const fired = g.store
+          .events(since)
+          .filter((e) => e.type === "injected" && Date.parse(String(e.ts)) > since && Array.isArray(e.hits))
+          .flatMap((e) => (e.hits as { id: string }[]).map((hit) => ({ id: hit.id, ts: e.ts, agent: e.agent, via: e.via ?? "prompt" })));
+        return json({ now: Date.now(), fired });
+      }
+      if (url.pathname === "/api/tidy" && req.method === "POST") {
+        const res = await g.tidy();
+        return json({ expired: res.expired.length, suggestions: res.suggestions.length, proposals: res.proposals.filter((p) => p.id).length });
+      }
+      if (url.pathname === "/api/links" && req.method === "GET") return json({ links: await g.links() });
+      if (m && m[2] && m[2] !== "usage" && req.method === "POST") {
         const n = m[2] === "approve" ? await g.approve(m[1]!) : await g.reject(m[1]!);
         return json(view(n));
       }
@@ -103,12 +132,17 @@ export function createHandler(g: Garuna, token: string, port: number) {
       if (url.pathname === "/api/events" && req.method === "GET") {
         return json({ events: readEvents(g.store.eventsPath, Math.min(Number(url.searchParams.get("limit") ?? 200), 2000)) });
       }
+      if (url.pathname === "/api/suggestions/dismiss" && req.method === "POST") {
+        if (typeof body.id !== "string" || (body.kind !== "unused" && body.kind !== "graduate" && body.kind !== "conflict")) return err(400, "id and kind required");
+        dismissSuggestion(g.store, body.id, body.kind);
+        return json({ ok: true });
+      }
       if (url.pathname === "/api/stats" && req.method === "GET") {
         const { notes, errors } = g.store.list();
         const byStatus = Object.fromEntries(STATUSES.map((s) => [s, notes.filter((n) => n.meta.status === s).length]));
         const scopes = [...new Set(notes.map((n) => n.meta.scope))].sort();
         const usage = computeStats(g.store, Number(url.searchParams.get("days") ?? 30));
-        return json({ byStatus, scopes, errors, storePath: g.config.storePath, embedding: g.embedder.modelId, usage });
+        return json({ byStatus, scopes, errors, storePath: g.config.storePath, embedding: g.embedder.modelId, usage, suggestions: readSuggestions(g.store), tidy: { auto: g.config.tidy.auto, at: g.store.getState<{ at: number }>("tidy-mark")?.at ?? null } });
       }
       return err(404, "not found");
     } catch (e) {

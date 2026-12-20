@@ -25,3 +25,24 @@ test("renders tabs with counts, list and details; strips control chars from note
   expect(detail).toContain("scope");
   expect(detail.split("\n")).toHaveLength(20);
 });
+
+test("shows how often each note was injected, and can sort by it", async () => {
+  const { usageByNote } = await import("@zure-garuna/core");
+  const g = Garuna.open({ config: ConfigSchema.parse({ storePath: tempDir() }), embedder: new FakeEmbedder(), llm: null });
+  g.store.create({ body: "Rarely needed rule.", scope: "global" });
+  const often = g.store.create({ body: "Often needed rule.", scope: "global" });
+  for (const session of ["a", "b", "c"]) g.store.log({ type: "injected", agent: "claude-code", session, hits: [{ id: often.meta.id, score: 0.9 }] });
+  const notes = g.store.list().notes;
+  const usage = usageByNote(g.store);
+
+  const list = strip(renderScreen({ tab: 1, cursor: 0, detail: false, message: "", byUse: true }, notes, 100, 20, usage)).split("\n");
+  const row = (text: string) => list.findIndex((l) => l.includes(text));
+  expect(list[row("Often needed rule.")]).toContain("3×");
+  expect(list[row("Rarely needed rule.")]).toContain("0×");
+  expect(row("Often needed rule.")).toBeLessThan(row("Rarely needed rule."));
+  expect(list.at(-1)).toContain("s sort (most injected)");
+
+  const detail = strip(renderScreen({ tab: 1, cursor: 0, detail: true, message: "", byUse: true }, notes, 100, 20, usage));
+  expect(detail).toContain("3 times (7 days: 3, 30 days: 3) in 3 sessions");
+  expect(strip(renderScreen({ tab: 4, cursor: 0, detail: false, message: "" }, notes, 120, 20))).toContain("Archived (0)");
+});
