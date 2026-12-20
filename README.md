@@ -78,14 +78,18 @@ kept. To connect by hand instead of through setup:
 Zure Garuna works on its own once installed. To look at what it learned:
 
 ```sh
-garuna ui                  # dashboard: inbox review, edit, search, injection activity
-garuna tui                 # the same review in the terminal
+garuna ui                  # dashboard: inbox review, edit, search, usage per note and per day
+garuna tui                 # the same review in the terminal, with how often each note was injected
 garuna inbox               # lessons waiting for approval
 garuna approve <id>        # ids can be shortened to their last characters
 garuna search "testing"    # semantic search
 garuna preview "run the tests with jest"  # what would be injected for this prompt, here
 garuna add "Answer in Spanish." --tags always
 garuna add "Use bun test, not jest." --scope project
+garuna usage               # how often each note was injected; `garuna usage <id>` for one note's history
+garuna history --dry-run   # past Claude Code sessions it could learn from (drop --dry-run to do it)
+garuna tidy                # upkeep: expired notes, unused ones, proposed rewordings and merges
+garuna translate --dry-run # notes in another language than learn.language (drop --dry-run to rewrite them)
 ```
 
 Notes live in `~/.local/share/garuna/notes/<id>.md`, one rule per file. You can
@@ -98,13 +102,25 @@ vault.
 |---|---|---|
 | Always-on rules | `SessionStart` hook | system part on each request |
 | Relevant rules per prompt | `UserPromptSubmit` → local server (warm model) | `prompt` hook + `context` hook |
-| Learn | `SessionEnd` → detached `garuna learn` | idle/shutdown → detached `garuna learn` |
+| Rules for an action | `PreToolUse` on shell commands and MCP tools: the rule arrives with the tool's result; calls that can't be taken back wait once | not yet |
+| Learn | every 20 minutes (`Stop`), before compaction and at `SessionEnd` → detached `garuna learn` | idle/shutdown → detached `garuna learn` |
 
 Learning reduces the session to user and assistant text, redacts secrets, and
 asks the extractor for durable lessons. It then drops near-duplicates, lets the
 model judge contradictions (the newer note supersedes the older one), and
 writes the note: confident lessons go straight to `active`, the rest to the
 inbox.
+
+It learns from more than corrections: a way of working you explicitly
+approve, a temporary circumstance (kept with an expiry date), and what the
+agent found out the hard way in the session, such as a command that failed
+and what worked instead. Those discoveries always wait in the inbox, because
+they are the agent's conclusion and not your word.
+
+Memory is kept up over time. Notes nobody needed for months are suggested for
+archiving, a rule that keeps being corrected gets a proposed clearer wording,
+near-duplicates a proposed merge, and a rule injected in most sessions is
+suggested for your AGENTS.md. Nothing active changes until you accept it.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design and
 [packages/core/eval/RESULTS.md](packages/core/eval/RESULTS.md) for measured
@@ -119,7 +135,9 @@ retrieval and extraction quality.
 {
   "storePath": "~/.local/share/garuna",
   "extractor": { "provider": "claude-cli", "model": "haiku" },
-  "learn": { "autoWriteThreshold": 0.8 },
+  "learn": { "language": "English", "autoWriteThreshold": 0.8, "midSession": { "everyMinutes": 20 }, "discoveries": true },
+  "actions": { "enabled": true, "hold": ["^mcp__.*(send|post|publish|reply|comment|create_event|schedule)"] },
+  "tidy": { "auto": true, "unusedDays": 90 },
   "privacy": { "denylist": ["~/work/clients"], "redact": true }
 }
 ```

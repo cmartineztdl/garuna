@@ -66,7 +66,13 @@ LLM outputs vary, so use 3 runs for anything you record. `--record` appends to
 against the previous entry before claiming an improvement.
 
 Current baselines: retrieval P 0.95 / R 0.56 (base suite) and P 0.72 / R 0.53
-(extended, 102 notes) with no noise on unrelated prompts; extraction (prompt v4, 14 cases × 3) P 0.91 / R 1.00, no leaks, every
+(extended, 102 notes) with no noise on unrelated prompts; tool calls
+(`--suite actions`, 36 calls, 103 notes, `DEFAULT_ACTION_RETRIEVAL`) P 0.65 /
+R 0.57 with no noise on the 18 routine calls. Prompt v6 (discoveries,
+approval, expiry, one rule language; 19 cases, which also report whether
+discoveries are marked, temporary rules get an expiry and rules from Spanish
+sessions come out in `learn.language`) has **no recorded run yet**: run it before
+relying on it. Extraction (prompt v4, 14 cases × 3) P 0.91 / R 1.00, no leaks, every
 auto-written lesson correct; the 3 extras come from "rejection without a
 stated alternative" at confidence 0.6–0.7 (inbox). Adherence: 6/24 without
 memory, 24/24 with the injected block (framing adds nothing). Add a hard

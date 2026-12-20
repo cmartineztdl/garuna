@@ -21,6 +21,8 @@ the wrong package.
 |---|---|---|
 | Inject per prompt | `UserPromptSubmit` → local server `/api/inject` (800 ms), falling back to in-process → `hookSpecificOutput.additionalContext` | `session.hook("prompt")` retrieves into a per-session cache, then `session.hook("context")` pushes it onto `event.system` |
 | Always-on rules | `SessionStart` → `alwaysBlock` as additionalContext (also auto-starts `garuna serve`) | pushed in `context` on every request |
+| Memory for an action | `PreToolUse` (`^(Bash|mcp__.*)$`) → local server `/api/action` (500 ms, no cold fallback) → `additionalContext`, or a one-time `deny` for tools in `actions.hold` | not yet |
+| Learn during the session | `Stop` (`async`, at most every `learn.midSession.everyMinutes`) and `PreCompact` → detached `garuna learn --keep` | the idle hook below |
 | Learn | `SessionEnd` → detached `garuna learn --transcript` (1.5 s delay: transcript writes lag) | `session.hook("experimental.idle")`, debounced 2 min, plus flush on dispose → turns snapshot → detached `garuna learn --turns-file` |
 | Transcript source | `transcript_path` JSONL (internal format, parsed defensively) | `ctx.session.context({ sessionID })` (typed messages) |
 | Recursion guard | env `GARUNA_SKIP=1` checked first | same, at plugin setup |

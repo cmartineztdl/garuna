@@ -21,6 +21,7 @@ you don't use, since the set grows.
 | `Stop` | `stop_hook_active`, `last_assistant_message` |
 | `SessionEnd` | `reason`: clear, resume, logout, prompt_input_exit or other |
 | `PreCompact` | `trigger`: manual or auto |
+| `PreToolUse` | `tool_name`, `tool_input`, `tool_use_id`; MCP calls also carry `mcp_server` |
 
 ## Injecting context
 
@@ -36,6 +37,39 @@ you don't use, since the set grows.
   file. Keep the block well under the cap (`retrieval.maxInjectChars`).
 - Exit codes: 0 means OK. 2 means block: for UserPromptSubmit that rejects the
   prompt, so **never** use it in garuna. Any other code is a non-blocking error.
+
+## PreToolUse: memory for an action
+
+- The matcher is tested against `tool_name`. Only letters, digits, `_`, `-`,
+  spaces, `,` and `|` make an exact name or list (`Edit|Write`); any other
+  character makes it an unanchored JavaScript regex. Ours is
+  `^(Bash|mcp__.*)$`. `mcp__memory` alone matches nothing; use `mcp__memory__.*`.
+- Context without a decision (verified live 2026-12-20: the call goes through
+  the normal permission flow, and the text reaches the model next to the tool
+  result, so after the tool ran):
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "PreToolUse", "additionalContext": "<garuna-memory>…</garuna-memory>" } }
+```
+
+- To make the model see a rule before acting, deny once with the rule as the
+  reason (verified live: the model reads it and redoes the step):
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "…" } }
+```
+
+- Decisions are `allow`, `deny`, `ask`, `defer`. Never return `allow`: it
+  skips the user's permission prompt.
+- It runs before every matching call, so ask only the warm server, with a
+  short timeout, and print nothing when there is nothing to say.
+
+## Background hooks
+
+A command hook with `"async": true` runs in the background and cannot block
+or control anything; its `timeout` is not enforced. Zure Garuna's `Stop` hook
+uses it, since it runs after every turn. To let Claude stop normally, print
+nothing (exit 2 on `Stop` would continue the conversation: never use it).
 
 ## Timeouts
 
@@ -82,7 +116,7 @@ a relative path (`"./packages/adapter-claude"`), a github or git-subdir entry,
 or `{"source":"npm","package":"…"}`. Users install with:
 
 ```
-/plugin marketplace add <owner>/garuna
+/plugin marketplace add cmartineztdl/zure-garuna
 /plugin install zure-garuna@zure-garuna
 ```
 

@@ -31,7 +31,10 @@ id: 01JF8Z...           # ULID, equals filename
 scope: global           # global | lang:<language> | stack:<name> | project:<slug>
 tags: [testing]
 confidence: 0.82        # extractor's 0–1 score
-status: active          # active | inbox | superseded | rejected
+status: active          # active | inbox | superseded | rejected | archived
+kind: discovery         # optional; absent means rule. discovery: found out by the agent, always reviewed first
+expires: 2027-01-15     # optional: last day it applies; archived after it
+reason: …               # optional: why it waits in the inbox (tidy proposals)
 supersedes: []          # ids this note replaces
 superseded_by: null     # set on the old note
 source:
@@ -71,7 +74,14 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
   in `promoteAfterSessions` (2) sessions is activated unless it is broad and
   `reviewBroad` is on. If the note was injected in that session, log
   `ineffective`.
-- Every transition appends to `events.jsonl`.
+- `archived` (expired, or put away by the user) is retired without a
+  judgement: unlike `rejected`, it does not block learning the lesson again.
+- `garuna tidy` never edits an active note. It writes suggestions to
+  `state/suggestions.json` and proposals as inbox notes with `source.agent:
+  tidy`, a `reason` and `supersedes`; approval applies the supersede.
+- Every transition appends to `events.jsonl`. `injected` events carry `via`
+  (absent for a prompt, `action`, `session`), the tool for actions, and the
+  project; per-note usage is computed from them (`stats.ts`).
 
 ## Scopes and project identity
 
@@ -133,7 +143,7 @@ in `config.ts`) and were tuned by `extraction-eval`:
 
 - `storePath`, `embedding.model`
 - `retrieval.{scoring, calMin, relMargin, topK, minScore, zMin, lexWeight, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars, followupMaxWords}`
-- `learn.{enabled, autoWriteThreshold, reviewBroad, dedupeThreshold, conflictThreshold, judgeTopK, examples.{enabled, languages, backfillPerRun}, minUserMessages, maxTranscriptChars, maxWindows}`
+- `learn.{language, enabled, autoWriteThreshold, reviewBroad, dedupeThreshold, conflictThreshold, judgeTopK, examples.{enabled, languages, backfillPerRun}, minUserMessages, maxTranscriptChars, maxWindows}`
 - `extractor`
 - `privacy.{denylist, redact}`
 - `server.port`

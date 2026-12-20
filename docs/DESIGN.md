@@ -38,11 +38,19 @@ whenever a decision changes.
 | Embeddings | Local, in-process `Xenova/multilingual-e5-small` (q8, 384-dim, about 120 MB). Notes and prompts use the symmetric `query:` prefix (measured better). The SQLite index can be rebuilt from the notes. |
 | Retrieval | **Per-note calibration**: each vector's cosine is compared with its own mean and spread on a fixed set of generic prompts (`background.ts`), plus 1.0 per shared content word (max 2) and 0.25 for project rules. A note passes at 4.0 and only if it is within 0.5 of the best note; at most 3. Independent of store size, unlike the earlier pool z-score, which injected into 8 of 12 unrelated prompts at 100 notes. Pool scoring remains as `retrieval.scoring: "pool"`. Tuned by `eval/retrieval.ts`; see RESULTS.md. |
 | Example prompts | Each note carries 4 generated prompts it should answer (`examples` in frontmatter, editable), matched like the rule text. Written by the extractor model in the detached learn run, for new notes and as a backfill of up to 20 older notes per run; `garuna examples` fills the rest. Largest single recall gain. |
+| Memory at action time | A rule matters most when it applies, and the prompt often doesn't mention it ("tell the team we shipped" → a Slack message). In Claude Code a `PreToolUse` hook on shell commands and MCP tools (`^(Bash|mcp__.*)$`) matches the call against the notes like a prompt: the agent's one-line description of a command (the raw command as a fallback), or an MCP tool's name plus the text it carries. Stricter thresholds than prompts (`actions.calMin` 5, `actions.lexWeight` 0.5), because most calls are routine: silent on 18 of 18 routine calls in the eval, right rule for 57%. The rule arrives as `additionalContext` next to the tool's result, with no permission decision. Calls that can't be taken back (`actions.hold`, by default MCP tools that send, post, publish, reply or schedule) are **denied once** with the rule as the reason, so the agent sees it before acting; the same note never holds twice in a session. Only the warm server is asked (500 ms), never a cold process. Only calls that got a note are logged. OpenCode: not yet. |
 | Follow-ups | A short prompt (≤ 3 content words) that finds nothing on its own is retried with the session's previous prompt, held in memory only. In Claude Code a note is not injected twice in a session (the conversation keeps it); the list resets after compaction or /clear. |
 | Always-on rules | Notes tagged `always` (reply language, verbosity…) can't be found by prompt similarity. They load once per session and are excluded from per-prompt retrieval. |
 | Injection | Claude: `SessionStart` (always rules) and `UserPromptSubmit` (`additionalContext`). OpenCode V2: `session.hook("prompt")` retrieves, then `session.hook("context")` pushes into `system` (not persisted). |
 | Warm model | `garuna serve` (loopback, token, Host check) keeps the model loaded. Claude hooks call it within 800 ms and fall back to in-process, and the `SessionStart` hook auto-starts it. The OpenCode plugin asks the same server (starting it when `garuna` is on PATH) and falls back to its own engine. Warm, a prompt costs a few ms; at 1,000 notes about 7 ms plus the embedding, because parsed notes and decoded vectors are cached and checked by mtime and hash (`bun run bench`). |
-| Extraction | Always in a **detached** `garuna learn` process. Claude's SessionEnd budget is about 1.5 s, and `opencode run` exits before an in-process LLM call ends. Incremental per session through a turn cursor. Long sessions are read in overlapping windows (at most 4, most recent kept) instead of keeping only the tail. Transcripts keep one-line agent actions (`[ran: …]`, `[edited …]`), the user's refusals of tool calls with their feedback, and interruptions: a refused action followed by "use X instead" is the clearest correction there is (prompt v4). Reads and searches are left out. |
+| Rule language | Every rule is written in one language, `learn.language` (default English, asked by `garuna setup`), whatever language the session was in. Writing each rule in the user's language, the earlier choice, filled a bilingual user's memory with the same rules in two languages, which the duplicate check (cosine 0.98) does not catch. `"auto"` restores it. Commands, code and quoted text are kept as written. Example prompts stay in the language the user types. `garuna translate` rewrites existing notes in place: a translation is not a new rule, so it is not a supersede. |
+| Extraction | Always in a **detached** `garuna learn` process. Claude's SessionEnd budget is about 1.5 s, and `opencode run` exits before an in-process LLM call ends. Incremental per session through a turn cursor. Long sessions are read in overlapping windows (at most 4, most recent kept) instead of keeping only the tail. Transcripts keep one-line agent actions (`[ran: …]`, `[edited …]`), the error an action ended with (`[failed: …]`), the user's refusals of tool calls with their feedback, and interruptions: a refused action followed by "use X instead" is the clearest correction there is. Reads and searches are left out. |
+| Learning during a session | Not only at the end: in Claude Code a background `Stop` hook starts a detached `garuna learn --keep` at most every `learn.midSession.everyMinutes` (20), and `PreCompact` always does. The per-session turn cursor makes each run read only what is new, so a long session is no longer cut to its last windows. `--keep` leaves the session recorded, so its end or an unclean exit is still learned from. OpenCode already learns on idle. |
+| Learning from history | `garuna history [--days 30] [--limit 20] [--dry-run]` reads past Claude Code sessions (`<claude config>/projects/*/*.jsonl`) that were never learned from, skipping the denylist and sessions touched in the last 30 minutes. It fills an empty memory on day one. Every lesson from it goes to the inbox (`review`), whatever its confidence. |
+| What is learned | Prompt v6. Besides corrections, preferences and repeated instructions: explicit approval of a way of working ("always do it like that"; plain thanks is not approval); **discoveries**, what the agent found out the hard way in the session (an action failed, another way worked, the cause is lasting and not readable from the repo), stored with `kind: discovery`, never global, confidence capped at 0.7 and always sent to the inbox, since they are the agent's conclusion and not the user's word (`learn.discoveries`); and **temporary circumstances** ("CI minutes are used up this month"), stored with an `expires` date. Not learned yet: what the user changes by hand after the agent's edit. |
+| Expiry and archive | A note past its `expires` day is archived on the next injection or tidy. `archived` is a fifth status: retired without a judgement. Unlike `rejected`, it does not stop the same lesson from being learned again. |
+| Upkeep | `garuna tidy` (and at most once a day after a learn run, `tidy.auto`). It never changes an active rule on its own. **Suggestions** (shown in the dashboard, where they can be accepted or dismissed for good): notes not injected for `tidy.unusedDays` (90), and notes injected in at least 60% of the last 30 days' sessions where they could be, which are static in practice and belong in AGENTS.md or CLAUDE.md. **Proposals** written by the extractor model, at most 5 per run, as inbox notes with a `reason` and a `supersedes` list, so approving one retires what it replaces: a clearer wording for a rule corrected again twice or more while injected, a merge of same-scope notes at cosine ≥ 0.9 (the model writes the merged rule or declines; requiring the judge to call them duplicates dropped every real pair, because close rules overlap and are rarely identical; when the two disagree nothing is merged and a `conflict` suggestion is shown instead), and one global rule for the same rule found in 3 or more projects. A note with a proposal waiting or turned down is not proposed again. |
+| Usage tracking | Every injection is an event with the note ids, the route (`via`: prompt, `action`, or `session` for always-rules), the agent, the session and the project. `usageByNote` counts per note over the whole log (total, 7 and 30 days, per route, distinct sessions, last time); `computeStats` adds a per-day series. The dashboard shows the count and the history on each note and has a Usage tab (totals, notes injected per day, a table per note, suggestions); the TUI shows the count per note and can sort by it; `garuna usage [<id>]` prints the same. The event log is read incrementally (it is append-only). |
 | Unclean exits | Every session is recorded when it starts (`state/pending-*`) and cleared once learned. The next session start of the same agent learns from recorded sessions idle for 30 min; three failures and it gives up. |
 | Extractor | Pluggable: `claude-cli` (default, `claude -p --model haiku`, recursion guard `GARUNA_SKIP=1`, neutral cwd), `anthropic` (official SDK), `ollama`, `openai-compatible`, `none`. |
 | Write mode | Auto-write when confidence ≥ 0.8, otherwise the inbox. **Global and `always` lessons always go to the inbox** (`learn.reviewBroad`, default on): they reach every project and both agents, so a misread or poisoned session must not become one silently. Duplicates are looked for in every scope visible from the project and include **rejected** notes, so a lesson you said no to is not learned again. Only near-identical text (cosine ≥ 0.98) skips the judge. |
@@ -78,8 +86,8 @@ Adapters stay thin: they translate agent events into `Garuna` facade calls
 ```
 notes/<ulid>.md     source of truth (one lesson per file)
 index.sqlite        rebuildable cache: scope, status, tags, body, hash, vector
-events.jsonl        created / status / superseded / injected (ids + scores) / learned / duplicate
-state/              per-session learn cursors and locks, transient turn snapshots
+events.jsonl        created / status / superseded / injected (ids + scores, via, project) / learned / duplicate / ineffective / tidy
+state/              per-session learn cursors and locks, transient turn snapshots, tidy suggestions
 logs/garuna.log     hook and plugin errors (hooks never fail the agent)
 .token              0600 shared secret for the local server
 ```
@@ -91,11 +99,17 @@ logs/garuna.log     hook and plugin errors (hooks never fail the agent)
   P 0.72 / R 0.53, no noise on unrelated prompts (pool scoring: 0.23 / 0.42,
   8 of 12 noisy). `retrieve()` takes a few ms warm; a cold process about
   0.5 s, hence the server.
+- Action-time retrieval (18 tool calls that should get a rule, 18 routine
+  ones, 103 notes): P 0.65 / R 0.57, no noise on routine calls. With the
+  prompt thresholds it was 6 noisy calls of 18.
 - Extraction (8 synthetic sessions × 3 runs, `claude-cli:haiku`, prompt v3):
   P 1.00 / R 1.00, no noise on "nothing to learn" sessions, and no secret
-  leaks.
+  leaks. Prompt v6 (discoveries, approval, expiry, one rule language; 19 cases) has not been
+  measured yet.
 - Live: verified in Claude Code (plugin) and OpenCode 2.5.1, including a
-  lesson learned in Claude and injected in OpenCode.
+  lesson learned in Claude and injected in OpenCode. Action-time memory
+  verified in Claude Code in both forms: context next to the result, and a
+  held call that the agent then redid the right way.
 
 ## Known limitations and next steps
 
@@ -103,10 +117,15 @@ logs/garuna.log     hook and plugin errors (hooks never fail the agent)
   examples don't cover, and Spanish prompts for English rules. Next options:
   more or user-edited examples, or an optional LLM rerank for borderline
   candidates.
-- The extraction fixture is small (8 cases). Grow it from real, anonymised
+- Action-time memory exists only in Claude Code, and its fixture is small and
+  hand-written; real descriptions and MCP calls may match worse. A rule given
+  as context arrives after the command ran: it corrects the next step, not
+  that one (hold the tool if that is too late).
+- Discoveries are the least certain kind of lesson. They always wait for
+  review; watch how many are approved before trusting them more.
+- The extraction fixture is small (19 cases). Grow it from real, anonymised
   failure modes.
 - The Claude transcript format is internal and undocumented. The parser is
   defensive and has fixtures, but may need updates when Claude Code changes it.
 - Brute-force vector search is fine up to thousands of notes. Use sqlite-vec
   beyond that.
-- Not published to npm yet. Installs come from a clone (see `release` skill).
