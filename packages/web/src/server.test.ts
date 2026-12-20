@@ -85,4 +85,9 @@ test("serves the icon without a token, but not to a foreign host", async () => {
   expect(ok.headers.get("content-type")).toBe("image/svg+xml");
   expect(await ok.text()).toContain("<svg");
   expect((await call("/icon.svg", { host: "evil.example" })).status).toBe(403);
+  // The dashboard inlines the same drawing; keep the two copies identical.
+  const body = (s: string) => s.replace(/<title[^>]*>.*?<\/title>/s, "").replace(/\s+/g, "");
+  const icon = /<svg[^>]*>(.*)<\/svg>/s.exec(await (await call("/icon.svg")).text())![1]!;
+  const inlined = /<!--icon-->(.*)<!--\/icon-->/s.exec(await (await call("/", { token: null })).text())![1]!;
+  expect(body(inlined)).toBe(body(icon));
 });
