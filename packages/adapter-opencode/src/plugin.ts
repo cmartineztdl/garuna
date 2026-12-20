@@ -83,6 +83,12 @@ export default Plugin.define({
     // 2. Push the cached block into the system parts of every model request (not persisted).
     registrations.push(
       await ctx.session.hook("context", (event) => {
+        try {
+          const always = garuna.alwaysBlock(cwd);
+          if (always) event.system.push({ type: "text", text: always });
+        } catch (err) {
+          logError(garuna, err);
+        }
         const block = cache.get(event.sessionID);
         if (block) event.system.push({ type: "text", text: block });
       }),

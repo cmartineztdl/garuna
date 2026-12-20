@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { NoteIndex } from "./index-db";
 import { NoteParseError, parseNote, serializeNote } from "./note";
-import { formatBlock, inject, retrieve } from "./retrieve";
+import { DEFAULT_RETRIEVAL, formatBlock, inject, retrieve } from "./retrieve";
 import { Store } from "./store";
 import { FakeEmbedder, tempDir } from "./testing";
 
-const opts = { topK: 5, minScore: 0.3, maxInjectChars: 2000, projectBoost: 0.02, maxPromptChars: 2000 };
+const opts = { ...DEFAULT_RETRIEVAL, minScore: 0.3, smallPoolMinScore: 0.3 };
 
 function setup() {
   const store = new Store(tempDir());
@@ -135,5 +135,20 @@ describe("formatBlock", () => {
   test("empty when nothing fits or nothing found", () => {
     expect(formatBlock([], 1000)).toBe("");
     expect(formatBlock([{ id: "a", scope: "global", score: 1, body: "x".repeat(500) }], 100)).toBe("");
+  });
+});
+
+describe("always-on rules", () => {
+  test("tagged always: in alwaysBlock, never in per-prompt retrieval", async () => {
+    const { Garuna } = await import("./engine");
+    const { ConfigSchema } = await import("./config");
+    const g = Garuna.open({ config: ConfigSchema.parse({ storePath: tempDir(), retrieval: { minScore: 0.1, smallPoolMinScore: 0.1 } }), embedder: new FakeEmbedder(), llm: null });
+    g.store.create({ body: "Reply in Spanish.", scope: "global", tags: ["always"] });
+    g.store.create({ body: "Use bun test to run tests in Spanish projects.", scope: "global" });
+    const cwd = tempDir();
+    expect(g.alwaysBlock(cwd)).toContain("Reply in Spanish.");
+    const block = await g.inject({ prompt: "reply spanish run tests", cwd, agent: "t" });
+    expect(block).toContain("bun test");
+    expect(block).not.toContain("Reply in Spanish.");
   });
 });

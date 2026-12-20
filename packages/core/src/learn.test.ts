@@ -34,7 +34,7 @@ function repo(remote?: string, files: Record<string, string> = {}) {
 }
 
 function engine(llm: LLM | null, over: Record<string, unknown> = {}) {
-  const config = ConfigSchema.parse({ storePath: tempDir(), learn: { minUserMessages: 1, conflictThreshold: 0.5 }, retrieval: { minScore: 0.3 }, ...over });
+  const config = ConfigSchema.parse({ storePath: tempDir(), learn: { minUserMessages: 1, conflictThreshold: 0.5 }, retrieval: { minScore: 0.3, smallPoolMinScore: 0.3 }, ...over });
   return Garuna.open({ config, embedder: new FakeEmbedder(), llm });
 }
 

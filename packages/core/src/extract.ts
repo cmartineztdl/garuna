@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import type { ProviderConfig } from "./config";
 
-export const EXTRACT_PROMPT_VERSION = "1";
+export const EXTRACT_PROMPT_VERSION = "2";
 
 export const EXTRACT_SYSTEM = `You maintain a long-term memory of a software developer's preferences and corrections, learned from their sessions with AI coding agents.
 
@@ -22,7 +22,7 @@ Do NOT extract:
 Each lesson:
 - "text": one imperative, self-contained rule, max 3 sentences, understandable with no other context. Write it in the language the user used.
 - "scope": "global" if it is a personal preference that applies everywhere; "lang:<language>" or "stack:<framework>" if it is about a language/framework in general; "project" if it only applies to this repository.
-- "tags": 1-4 short lowercase topic tags.
+- "tags": 1-4 short lowercase topic tags. Add the tag "always" ONLY for topic-free behaviour preferences that apply to every request (reply language, tone, verbosity, how to report progress).
 - "confidence": 0-1, how sure you are this is a durable rule the user wants remembered (explicit corrections ≥ 0.85; inferred preferences ≤ 0.7).
 
 Most sessions contain NO lessons. Returning {"lessons": []} is the correct, common answer.

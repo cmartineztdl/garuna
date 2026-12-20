@@ -6,7 +6,9 @@
   "main": "src/index.ts",
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "eval:retrieval": "bun eval/retrieval.ts",
+    "eval:extraction": "bun eval/extraction.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

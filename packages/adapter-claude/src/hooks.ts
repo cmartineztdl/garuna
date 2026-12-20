@@ -47,9 +47,16 @@ export async function handleHook(event: HookEvent, input: HookInput, deps: { con
     cfg = deps.config ?? loadConfig();
     const cwd = input.cwd ?? process.cwd();
     switch (event) {
-      case "session-start":
+      case "session-start": {
         await ensureServer(cfg);
-        return "";
+        const g = deps.garuna?.() ?? Garuna.open({ config: cfg, llm: null });
+        try {
+          const block = g.alwaysBlock(cwd);
+          return block ? JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: block } }) : "";
+        } finally {
+          if (!deps.garuna) g.close();
+        }
+      }
 
       case "user-prompt-submit": {
         if (!input.prompt?.trim()) return "";

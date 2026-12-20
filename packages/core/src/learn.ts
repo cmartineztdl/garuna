@@ -50,7 +50,7 @@ export async function learn(
   for (const lesson of lessons) {
     await deps.index.sync();
     const scope = resolveScope(lesson.scope, ctx);
-    const [vec] = await deps.embedder.embed([lesson.text], "passage");
+    const [vec] = await deps.embedder.embed([lesson.text], "query");
     const neighbours = deps.index.nearest(vec!, [scope], ["active", "inbox"]);
 
     const top = neighbours[0];

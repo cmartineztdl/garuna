@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { DEFAULT_EMBEDDING_MODEL } from "./embed";
+import { DEFAULT_RETRIEVAL } from "./retrieve";
 
 const expandHome = (p: string) => (p === "~" || p.startsWith("~/") ? join(homedir(), p.slice(1)) : p);
 
@@ -34,11 +35,15 @@ export const ConfigSchema = z.object({
   embedding: z.object({ model: z.string().default(DEFAULT_EMBEDDING_MODEL) }).prefault({}),
   retrieval: z
     .object({
-      topK: z.number().int().positive().default(5),
-      minScore: z.number().default(0.82),
-      maxInjectChars: z.number().int().positive().default(2000),
-      projectBoost: z.number().default(0.01),
-      maxPromptChars: z.number().int().positive().default(2000),
+      topK: z.number().int().positive().default(DEFAULT_RETRIEVAL.topK),
+      minScore: z.number().default(DEFAULT_RETRIEVAL.minScore),
+      zMin: z.number().default(DEFAULT_RETRIEVAL.zMin),
+      lexWeight: z.number().default(DEFAULT_RETRIEVAL.lexWeight),
+      smallPool: z.number().int().default(DEFAULT_RETRIEVAL.smallPool),
+      smallPoolMinScore: z.number().default(DEFAULT_RETRIEVAL.smallPoolMinScore),
+      maxInjectChars: z.number().int().positive().default(DEFAULT_RETRIEVAL.maxInjectChars),
+      projectBoost: z.number().default(DEFAULT_RETRIEVAL.projectBoost),
+      maxPromptChars: z.number().int().positive().default(DEFAULT_RETRIEVAL.maxPromptChars),
     })
     .prefault({}),
   learn: z

@@ -7,7 +7,7 @@ const PORT = 47999;
 const TOKEN = "t0k";
 
 function setup() {
-  const config = ConfigSchema.parse({ storePath: tempDir(), retrieval: { minScore: 0.3 } });
+  const config = ConfigSchema.parse({ storePath: tempDir(), retrieval: { minScore: 0.3, smallPoolMinScore: 0.3 } });
   const g = Garuna.open({ config, embedder: new FakeEmbedder(), llm: null });
   const handle = createHandler(g, TOKEN, PORT);
   const call = (path: string, init: RequestInit & { host?: string; token?: string | null } = {}) =>

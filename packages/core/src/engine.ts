@@ -5,8 +5,10 @@ import { createLLM, type LLM } from "./extract";
 import { NoteIndex } from "./index-db";
 import { type LearnInput, type LearnResult, learn } from "./learn";
 import { isDenied } from "./privacy";
-import { inject } from "./retrieve";
+import { formatBlock, inject } from "./retrieve";
 import { Store, type StoredNote } from "./store";
+
+export const ALWAYS_TAG = "always";
 
 export interface InjectInput {
   prompt: string;
@@ -42,6 +44,21 @@ export class Garuna {
     await this.index.sync();
     const scopes = scopesFor(detectContext(input.cwd));
     return inject(input.prompt, scopes, this, { agent: input.agent, session: input.session }, this.config.retrieval);
+  }
+
+  /**
+   * Always-on rules (tag "always", e.g. reply language or verbosity) for this directory.
+   * Topic-free preferences can't be found by prompt similarity, so they are loaded once
+   * per session instead. Needs no embeddings, so it is fast enough for SessionStart.
+   */
+  alwaysBlock(cwd: string): string {
+    if (isDenied(cwd, this.config.privacy.denylist)) return "";
+    const scopes = new Set(scopesFor(detectContext(cwd)));
+    const notes = this.store.list().notes.filter((n) => n.meta.status === "active" && n.meta.tags.includes(ALWAYS_TAG) && scopes.has(n.meta.scope));
+    return formatBlock(
+      notes.map((n) => ({ id: n.meta.id, scope: n.meta.scope, body: n.body, score: 1 })),
+      this.config.retrieval.maxInjectChars,
+    );
   }
 
   async learn(input: LearnInput): Promise<LearnResult> {
