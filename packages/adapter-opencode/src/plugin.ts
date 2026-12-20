@@ -126,7 +126,7 @@ export default Plugin.define({
     registrations.push(
       await ctx.session.hook("context", (event) => {
         try {
-          const always = garuna.alwaysBlock(cwd);
+          const always = garuna.alwaysBlock(cwd, { agent: AGENT, session: event.sessionID });
           if (always) event.system.push({ type: "text", text: always });
         } catch (err) {
           logError(garuna, err);

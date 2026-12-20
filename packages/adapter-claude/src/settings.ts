@@ -5,13 +5,21 @@ import { dirname, join } from "node:path";
 /** Marker that identifies hooks garuna owns inside a user's settings.json. */
 const MARKER = "garuna hook claude";
 
-const EVENTS: [event: string, sub: string, timeout: number][] = [
-  ["SessionStart", "session-start", 5],
-  ["UserPromptSubmit", "user-prompt-submit", 15],
-  ["SessionEnd", "session-end", 2],
+/** Tools whose calls are matched against memory: shell commands and MCP tools (a regex, so it also covers every MCP server). */
+export const ACTION_MATCHER = "^(Bash|mcp__.*)$";
+
+/** Keep in step with hooks/hooks.json (adapter.test.ts checks it). */
+export const EVENTS: { event: string; sub: string; timeout: number; matcher?: string; async?: boolean }[] = [
+  { event: "SessionStart", sub: "session-start", timeout: 5 },
+  { event: "UserPromptSubmit", sub: "user-prompt-submit", timeout: 15 },
+  { event: "PreToolUse", sub: "pre-tool-use", timeout: 3, matcher: ACTION_MATCHER },
+  // Stop runs after every turn: in the background, so it never delays the next prompt.
+  { event: "Stop", sub: "stop", timeout: 5, async: true },
+  { event: "PreCompact", sub: "pre-compact", timeout: 2 },
+  { event: "SessionEnd", sub: "session-end", timeout: 2 },
 ];
 
-type Settings = { hooks?: Record<string, { matcher?: string; hooks: { type: string; command: string; timeout?: number }[] }[]> } & Record<string, unknown>;
+type Settings = { hooks?: Record<string, { matcher?: string; hooks: { type: string; command: string; timeout?: number; async?: boolean }[] }[]> } & Record<string, unknown>;
 
 export function claudeSettingsPath(): string {
   return join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "settings.json");
@@ -35,9 +43,10 @@ export function withoutGaruna(s: Settings): Settings {
 export function withGaruna(s: Settings, garunaCmd = "garuna"): Settings {
   const out = withoutGaruna(s);
   out.hooks ??= {};
-  for (const [event, sub, timeout] of EVENTS) {
+  for (const { event, sub, timeout, matcher, async } of EVENTS) {
     (out.hooks[event] ??= []).push({
-      hooks: [{ type: "command", command: `command -v ${garunaCmd} >/dev/null 2>&1 && ${garunaCmd} ${MARKER.split(" ").slice(1).join(" ")} ${sub} || true`, timeout }],
+      ...(matcher ? { matcher } : {}),
+      hooks: [{ type: "command", command: `command -v ${garunaCmd} >/dev/null 2>&1 && ${garunaCmd} ${MARKER.split(" ").slice(1).join(" ")} ${sub} || true`, timeout, ...(async ? { async } : {}) }],
     });
   }
   return out;
