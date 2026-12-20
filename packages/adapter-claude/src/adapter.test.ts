@@ -44,7 +44,7 @@ describe("hooks", () => {
     delete process.env.GARUNA_SKIP;
   });
 
-  const config = ConfigSchema.parse({ storePath: tempDir(), retrieval: { minScore: 0.3, smallPoolMinScore: 0.3 } });
+  const config = ConfigSchema.parse({ storePath: tempDir(), retrieval: { minScore: 0.2, smallPoolMinScore: 0.2, calMin: 1 } });
   const g = Garuna.open({ config, embedder: new FakeEmbedder(), llm: null });
   g.store.create({ body: "Use bun test for unit tests.", scope: "global" });
 

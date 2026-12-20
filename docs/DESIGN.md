@@ -36,7 +36,9 @@ whenever a decision changes.
 | Store | One Markdown note per lesson in `~/.local/share/garuna/notes/`. Configurable, and can point into an Obsidian vault. Status lives in frontmatter, so notes never move. |
 | Config | `~/.config/garuna/config.json` (never stored in a repo), with `GARUNA_CONFIG` and `GARUNA_STORE` overrides. |
 | Embeddings | Local, in-process `Xenova/multilingual-e5-small` (q8, 384-dim, about 120 MB). Notes and prompts use the symmetric `query:` prefix (measured better). The SQLite index can be rebuilt from the notes. |
-| Retrieval | Per-query **z-score** of cosine within the scoped candidate pool, plus a lexical-overlap bonus, plus a project boost, gated by an absolute floor. Pools under 8 notes use an absolute threshold and require a shared word. Tuned by `eval/retrieval.ts`. |
+| Retrieval | **Per-note calibration**: each vector's cosine is compared with its own mean and spread on a fixed set of generic prompts (`background.ts`), plus 1.0 per shared content word (max 2) and 0.25 for project rules. A note passes at 4.0 and only if it is within 0.5 of the best note; at most 3. Independent of store size, unlike the earlier pool z-score, which injected into 8 of 12 unrelated prompts at 100 notes. Pool scoring remains as `retrieval.scoring: "pool"`. Tuned by `eval/retrieval.ts`; see RESULTS.md. |
+| Example prompts | Each note carries 4 generated prompts it should answer (`examples` in frontmatter, editable), matched like the rule text. Written by the extractor model in the detached learn run, for new notes and as a backfill of up to 20 older notes per run; `garuna examples` fills the rest. Largest single recall gain. |
+| Follow-ups | A short prompt (≤ 3 content words) that finds nothing on its own is retried with the session's previous prompt, held in memory only. In Claude Code a note is not injected twice in a session (the conversation keeps it); the list resets after compaction or /clear. |
 | Always-on rules | Notes tagged `always` (reply language, verbosity…) can't be found by prompt similarity. They load once per session and are excluded from per-prompt retrieval. |
 | Injection | Claude: `SessionStart` (always rules) and `UserPromptSubmit` (`additionalContext`). OpenCode V2: `session.hook("prompt")` retrieves, then `session.hook("context")` pushes into `system` (not persisted). |
 | Warm model | `garuna serve` (loopback, token, Host check) keeps the model loaded. Claude hooks call it within 800 ms and fall back to in-process, and the `SessionStart` hook auto-starts it. The OpenCode plugin is long-lived and holds the model itself. |
@@ -80,9 +82,10 @@ logs/garuna.log     hook and plugin errors (hooks never fail the agent)
 
 ## Measured (see `packages/core/eval/RESULTS.md`)
 
-- Retrieval (22 notes, 30 English and Spanish prompts): P 0.80 / R 0.50 at
-  the default. The baseline was P 0.60 / R 0.38 with an absolute cosine
-  threshold. `retrieve()` takes p50 3 ms warm. A cold process takes about
+- Retrieval, original suite (22 notes, 30 prompts): P 0.95 / R 0.56, no
+  noise on unrelated prompts. Extended suite (102 notes, 57 prompts):
+  P 0.72 / R 0.53, no noise on unrelated prompts (pool scoring: 0.23 / 0.42,
+  8 of 12 noisy). `retrieve()` takes a few ms warm; a cold process about
   0.5 s, hence the server.
 - Extraction (8 synthetic sessions × 3 runs, `claude-cli:haiku`, prompt v3):
   P 1.00 / R 1.00, no noise on "nothing to learn" sessions, and no secret
@@ -92,9 +95,10 @@ logs/garuna.log     hook and plugin errors (hooks never fail the agent)
 
 ## Known limitations and next steps
 
-- Retrieval recall is about 0.5. Misses are mostly inferential ("install axios"
-  → "ask before adding dependencies"). Options: tag-based triggers written at
-  extraction time, or an optional LLM rerank for borderline candidates.
+- Retrieval recall is about 0.5. Remaining misses: situations the generated
+  examples don't cover, and Spanish prompts for English rules. Next options:
+  more or user-edited examples, or an optional LLM rerank for borderline
+  candidates.
 - The extraction fixture is small (8 cases). Grow it from real, anonymised
   failure modes.
 - The Claude transcript format is internal and undocumented. The parser is

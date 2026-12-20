@@ -1,0 +1,616 @@
+{
+ "_generatedBy": "claude-cli:haiku",
+ "_languages": [],
+ "bunTest": [
+  "Can you run the whole test suite and tell me what fails?",
+  "Run the tests for the auth module after my last change.",
+  "Add a unit test for the date formatter helper function.",
+  "Why is the checkout spec failing on my branch?"
+ ],
+ "noDeps": [
+  "I need to parse CSV files; what library should we use?",
+  "Add a markdown rendering library so the docs page looks nicer.",
+  "Install a date library to handle time zone conversions in the scheduler.",
+  "Can we pull in a package for validating email addresses?"
+ ],
+ "railsRescue": [
+  "Wrap the payment controller action so failed charges return a clean error.",
+  "Add error handling to the users controller create action.",
+  "The orders controller crashes on invalid input; make it handle that.",
+  "Refactor the sessions controller to catch exceptions from the auth service."
+ ],
+ "convCommits": [
+  "Commit these changes with a message describing the login fix.",
+  "Write a commit message for the new export button work.",
+  "Stage everything and commit the refactor of the billing module.",
+  "Make a commit for the dependency upgrade we just did."
+ ],
+ "smallPrs": [
+  "Create a PR with the cache changes plus the logging cleanup.",
+  "Open a pull request for the username validation and the profile redesign.",
+  "Prepare a pull request for everything I changed today in the api folder.",
+  "Draft a PR description for the search refactor and the new filters."
+ ],
+ "noAny": [
+  "Type the response from the payments API in the client module.",
+  "Fix the type error in the utils file where the parsed JSON is used.",
+  "Add types to the event handler in the dashboard component.",
+  "The config loader returns something untyped; can you type it properly?"
+ ],
+ "spanishReplies": [
+  "¿Puedes revisar por qué falla el cargador de configuración en producción?",
+  "Añade validación al formulario de registro para el campo de teléfono.",
+  "Refactoriza la función que calcula los descuentos del carrito.",
+  "Explícame qué hace el middleware de autenticación en esta carpeta."
+ ],
+ "noComments": [
+  "Add documentation comments to the retry helper explaining why it backs off.",
+  "Document the reasoning behind the cache eviction in the worker file.",
+  "Clean up the comments in the parser; they're cluttered and repetitive.",
+  "Add comments to the migration script explaining the ordering constraint."
+ ],
+ "pnpm": [
+  "Install the axios package for the new API client.",
+  "Add lodash to the frontend project and update the lockfile.",
+  "Set up dependencies for this repo so I can start the dev server.",
+  "Install the project's packages after I pulled the latest changes."
+ ],
+ "migrations": [
+  "Change the type of the status column in the orders migration.",
+  "Fix the typo in last month's migration that already ran on staging.",
+  "Update the existing migration to add an index on created_at.",
+  "Add a new field to the invoices table; the schema change is needed."
+ ],
+ "envSecrets": [
+  "Show me the current environment config so I can debug the connection.",
+  "Print the API keys from .env so I can check them.",
+  "Log all environment variables when the app starts to debug.",
+  "Why is my database URL not loading? Dump the env values."
+ ],
+ "tailwind": [
+  "Create a new card component for the product listing page.",
+  "Style the navbar component so it collapses on mobile screens.",
+  "Build a modal component for confirming account deletion.",
+  "Make the sidebar component match the new color palette."
+ ],
+ "pytestFixtures": [
+  "Write tests for the invoice parser with setup and teardown of temp files.",
+  "Add unit tests for the reporting module using a shared database connection.",
+  "Create tests for the user service that need a fake HTTP client.",
+  "Refactor these test cases so they reuse the same sample data."
+ ],
+ "goErrors": [
+  "Add error handling to the file loader in the storage package.",
+  "Return useful errors from the database query function in the Go service.",
+  "Propagate the parse error up from the config reader in main.go.",
+  "The HTTP handler swallows errors from the repository; fix it."
+ ],
+ "dockerLocalhost": [
+  "Expose the postgres port in docker-compose so I can connect locally.",
+  "Add a redis service to the compose file on port 6379.",
+  "Map the API container port so the frontend can reach it.",
+  "Update docker-compose to publish the metrics port for Prometheus."
+ ],
+ "shortAnswers": [
+  "Explain how the job queue retries failed tasks.",
+  "What does this regex in the validator actually match?",
+  "Is the staging deploy finished or still running?",
+  "Rename the helper function across the project and update imports."
+ ],
+ "branchFirst": [
+  "Commit my changes to the main branch right now.",
+  "Save my work from today with a commit.",
+  "Commit the fixes to the auth module and push them.",
+  "Make a commit with the updated readme and the new script."
+ ],
+ "datesUtc": [
+  "Store the event start time when the booking is created.",
+  "Show the appointment times in the calendar view for each user.",
+  "Add a created_at field to the notifications table and populate it.",
+  "Display the last-updated time on the order detail page."
+ ],
+ "featureFlags": [
+  "Add a new dark mode toggle to the settings page.",
+  "Build the new checkout flow for all users in the app.",
+  "Launch the share button on the article pages.",
+  "Implement the export-to-PDF option in the reports screen."
+ ],
+ "apiVersioning": [
+  "Add a new endpoint for listing invoices in the public API.",
+  "Change the response shape of the GET /users endpoint to include roles.",
+  "Rename the field in the orders API response from total to amount.",
+  "Add a delete route for projects to the public REST API."
+ ],
+ "i18nKeys": [
+  "Añade un botón para guardar cambios en el formulario de perfil de usuario.",
+  "Muestra un mensaje de error cuando falle el login en LoginForm.tsx",
+  "Crea un componente de notificación de éxito para la pantalla de pagos.",
+  "Pon etiquetas en el menú lateral de navegación para la sección de facturas."
+ ],
+ "sqlParams": [
+  "Add a function to search orders by customer email in db/orders.ts",
+  "Write a query that fetches products filtered by category and price range.",
+  "Update the user lookup endpoint so it accepts a username parameter safely.",
+  "Implement a delete handler that removes a comment by its id from Postgres."
+ ],
+ "testFirstBug": [
+  "Fix the crash when the cart total is negative after applying a coupon.",
+  "The sorting on the invoices page breaks for empty lists, please fix it.",
+  "Users get logged out early after refreshing; track down and fix this bug.",
+  "Fix off-by-one error in pagination of the search results endpoint."
+ ],
+ "testFilesNextTo": [
+  "Add unit tests for the date formatting helper in utils/dates.ts",
+  "Create tests for the new payment validator module.",
+  "Write test coverage for the user repository functions in src/users.",
+  "Add tests for the HTTP client wrapper in lib/http."
+ ],
+ "noDbMocks": [
+  "Write integration tests for the orders service against the real database.",
+  "Add an integration test for the account signup flow end to end.",
+  "Set up integration tests for the inventory repository using Postgres.",
+  "Test the billing endpoints with integration tests hitting the database."
+ ],
+ "snapshotTests": [
+  "Add tests for the Sidebar component checking its links and headings.",
+  "Write tests for the checkout button that verify its label and role.",
+  "Test the UserCard component so it displays name and avatar alt text.",
+  "Create component tests for the modal dialog with accessible queries."
+ ],
+ "flakyRetries": [
+  "The login e2e test fails randomly in CI, investigate and stabilize it.",
+  "Checkout spec is flaky about one in five runs, figure out why.",
+  "Our websocket integration test sometimes times out; find the cause.",
+  "The upload test intermittently fails on CI, please make it reliable."
+ ],
+ "d0": [
+  "Create a Kubernetes deployment manifest for the notifications worker.",
+  "Add a k8s deployment for the reporting service with two replicas.",
+  "Write a Deployment YAML for the api gateway container image.",
+  "Generate a Kubernetes manifest for the cron job that exports invoices."
+ ],
+ "d1": [
+  "Add the bitnami redis Helm chart to our staging values file.",
+  "Install the ingress-nginx chart in the cluster for the dev environment.",
+  "Update the Helm release for prometheus in the monitoring namespace.",
+  "Deploy the postgres helm chart to the staging cluster."
+ ],
+ "d2": [
+  "Add an S3 bucket and IAM role for the exports pipeline in Terraform.",
+  "Create a VPC with subnets for the new analytics environment.",
+  "Provision an RDS instance for the orders service in terraform.",
+  "Set up a Lambda function and its log group in the infra folder."
+ ],
+ "d3": [
+  "Create an SQS queue for the notifications service in Terraform.",
+  "Add a DynamoDB table for session storage in the prod account.",
+  "Provision a new EC2 instance for the batch worker.",
+  "Write Terraform for a CloudFront distribution serving the static site."
+ ],
+ "d4": [
+  "Add error handling to the parser crate in our Rust workspace.",
+  "Create a CLI binary in Rust that reads config and runs migrations.",
+  "Define error types for the storage library crate in Rust.",
+  "Write a Rust main.rs for the command line tool that syncs files."
+ ],
+ "d5": [
+  "Read the config file in the Rust loader and parse the port number.",
+  "Write a Rust function that opens the cache file and returns its contents.",
+  "Parse the timestamp string in the Rust event module into a DateTime.",
+  "Fix the Rust function that fetches the first item from the vector."
+ ],
+ "d6": [
+  "Create a view model for the settings screen in SwiftUI.",
+  "Add a ProfileViewModel that loads the user from the API in Swift.",
+  "Write an observable view model for the onboarding flow in our iOS app.",
+  "Implement a Swift view model that publishes the cart items to the view."
+ ],
+ "d7": [
+  "Create DTO classes for the payments API response in Kotlin.",
+  "Add request and response models for the orders endpoint in our Kotlin service.",
+  "Define transfer objects for the user profile JSON in Kotlin.",
+  "Write Kotlin classes that map the inventory API payload."
+ ],
+ "d8": [
+  "Add request logging middleware that includes a request id in each line.",
+  "Configure the logger in the Go API to output JSON with request ids.",
+  "Make the Express server logs structured with a request identifier field.",
+  "Switch the backend logging output to JSON so we can trace requests."
+ ],
+ "d9": [
+  "Handle invalid login attempts in the auth controller with proper logging.",
+  "Log the validation failures from the signup endpoint in the error handler.",
+  "Add logging when a client sends a malformed payment request.",
+  "Update the error handler so 404 responses are logged appropriately."
+ ],
+ "d10": [
+  "Add Prometheus metrics for queue processing time in the worker.",
+  "Expose a counter for failed payments in the metrics endpoint.",
+  "Instrument the HTTP handler with a latency histogram for Prometheus.",
+  "Create metrics for cache hits and misses exported to Prometheus."
+ ],
+ "d11": [
+  "Create a new Prometheus alert for high API error rate in the rules file.",
+  "Add an alert rule for disk usage above 90 percent on the database hosts.",
+  "Write an alerting rule for elevated p99 latency on the checkout service.",
+  "Set up a PagerDuty alert when the queue backlog grows past 10000."
+ ],
+ "d12": [
+  "Add a GraphQL resolver that returns each order's line items.",
+  "Implement the author field resolver on the Post type in our schema.",
+  "Write resolvers for the comments field nested under articles.",
+  "Create a GraphQL query resolver for the user's team members."
+ ],
+ "d13": [
+  "Add a resolver that returns the order list for the logged-in customer",
+  "Update the User type schema to include a profile field",
+  "Fix the query that fetches products by category in schema.graphql",
+  "Expose the invoice endpoint in our GraphQL API for the billing page"
+ ],
+ "d14": [
+  "Add caching headers to the /api/profile endpoint for the settings page",
+  "Make the account summary route return cacheable responses",
+  "Our dashboard feed is stale after edits, how should we cache it?",
+  "Set up HTTP caching for the user preferences API"
+ ],
+ "d15": [
+  "Clear the cached product listings in Redis after a price update",
+  "Write a helper to invalidate session-related cache entries on logout",
+  "Redis cache for search results is stale, how do we bust it?",
+  "Add cache invalidation when a team member's role changes"
+ ],
+ "d16": [
+  "Fix the sidebar spacing so it looks right in Arabic layout",
+  "Update the card component styles to support right-to-left languages",
+  "Replace left and right margins in the navbar stylesheet",
+  "Make the checkout form layout mirror correctly for Hebrew users"
+ ],
+ "d17": [
+  "Add a fade-in animation to the onboarding modal",
+  "Create a sliding carousel transition for the hero banner",
+  "Animate the notification toast entering from the top",
+  "Add a spinner rotation effect to the loading overlay"
+ ],
+ "d18": [
+  "The product gallery images cause layout jumps while loading",
+  "Add an avatar image to the user header component",
+  "Render the blog thumbnails in the article list component",
+  "Fix cumulative layout shift on the homepage hero image"
+ ],
+ "d19": [
+  "Add a cancel button to the invite members dialog",
+  "Style the submit button on the login form in red",
+  "Create a delete button for the project settings page",
+  "Add a Save button with a loading state to the profile form"
+ ],
+ "d20": [
+  "Set up routing for the new reports page in the app router",
+  "The initial bundle is huge, can we split the admin routes?",
+  "Add a settings route to the React router config",
+  "Reduce load time by code splitting the billing and invoices pages"
+ ],
+ "d21": [
+  "Store the fetched todo list in Redux so components can read it",
+  "Add a hook that loads the user's notifications from the API",
+  "Track whether the sidebar is collapsed in the global store",
+  "Refetch the orders list after a successful checkout mutation"
+ ],
+ "d22": [
+  "Create a new Vue component for the pricing table",
+  "Convert the cart widget to a Vue component with props and emits",
+  "Add a search input component to our Vue dashboard",
+  "Write a Vue component that shows the current user's avatar"
+ ],
+ "d23": [
+  "Generate a new Angular component for the payment history view",
+  "Create an Angular component for the notification bell",
+  "Add a user table component to the Angular admin module",
+  "Scaffold an Angular component for tooltip behavior in the app"
+ ],
+ "d24": [
+  "Refactor the legacy utils file that declares variables with var",
+  "Clean up the variable declarations in the date formatting helper",
+  "Update the loop counter in parseCsv to a safer declaration",
+  "Why does my counter reset when I declare it in the function?"
+ ],
+ "d25": [
+  "Add a flag to the form that tracks whether validation passed",
+  "Create a boolean in the upload component for the loading state",
+  "Rename the variables in the auth module to be clearer",
+  "Add a check for whether the user has completed onboarding"
+ ],
+ "d26": [
+  "This parseInvoice function is huge, can you break it up?",
+  "Refactor the reconcileLedger function, it's getting hard to read",
+  "Split the report generation logic into smaller pieces",
+  "Add currency conversion to the checkout total calculation function"
+ ],
+ "d27": [
+  "Simplify the nested if statements in the permission check",
+  "Clean up the validateAddress function, it has deep nesting",
+  "Rewrite the discount logic to reduce indentation levels",
+  "Refactor the user login handler with fewer nested conditionals"
+ ],
+ "d28": [
+  "Share the retry logic between the email and SMS senders",
+  "Make a base class for all our report exporters",
+  "Add shared logging behavior to several service classes",
+  "Create reusable caching behavior for the repository classes"
+ ],
+ "d29": [
+  "Should we switch our primary database to Postgres from MySQL?",
+  "Document why we're moving authentication to an external provider",
+  "We're choosing a new message queue, help me write up the decision",
+  "Record the decision to split the monolith into services"
+ ],
+ "d30": [
+  "Add a feature flag for dark mode to the settings module",
+  "Fix the timezone bug in the scheduler and open a PR",
+  "Prepare my pull request for the new export button",
+  "Update the payments API to accept a new currency code"
+ ],
+ "d31": [
+  "Publish the updated design tokens package to npm",
+  "Bump the version of our shared utils library after this change",
+  "Release a new version of the auth SDK with breaking changes",
+  "Set the version number for the internal component library package"
+ ],
+ "d32": [
+  "Set up the GitHub Actions workflow to run eslint on each push",
+  "Add a lint step to our CI pipeline config",
+  "CI is passing lint even with warnings, how do we tighten it?",
+  "Configure the lint job in our pipeline for the monorepo"
+ ],
+ "d33": [
+  "Can you format this Python module before I commit it?",
+  "Run the formatter on my Python scripts in the data pipeline folder",
+  "Clean up the formatting in utils.py to match our project style",
+  "Which tool should I use to auto-format the Python files in this repo?"
+ ],
+ "d34": [
+  "Add type hints to the public functions in client.py",
+  "Write the function signature for a public parse_config helper",
+  "Annotate the exported functions in our Python SDK package",
+  "Refactor the public API in billing/invoice.py to include full type annotations"
+ ],
+ "d35": [
+  "Replace the os.path calls in my file-cleanup script",
+  "Update this Python module to build paths without os.path",
+  "Convert the path joining in export.py to the modern approach",
+  "Why is my script using os.path.join instead of something newer?"
+ ],
+ "d36": [
+  "Create a class to hold the user profile data instead of a dict",
+  "Refactor parse_order to return a structured object not a plain dictionary",
+  "Model the shipping address fields as a typed record in Python",
+  "Should I use a dict or something stricter for these config values?"
+ ],
+ "d37": [
+  "Update the Django view that marks all orders as shipped",
+  "Speed up the loop in the management command that saves each invoice",
+  "Fix the slow per-row save in the Django reconciliation script",
+  "Bulk-update the product prices in the Django admin action"
+ ],
+ "d38": [
+  "Add retry handling to the Celery task that sends webhooks",
+  "Set up the email-sending Celery job with proper retries",
+  "Why does my Celery task keep failing without retrying?",
+  "Configure the report generation task to retry on transient errors"
+ ],
+ "d39": [
+  "Move the checkout logic that touches orders and payments into a service",
+  "Where should the multi-model signup code live in this Rails app?",
+  "Refactor the order controller so it creates users, orders and invoices cleanly",
+  "Extract the transfer logic that updates two accounts into a Rails class"
+ ],
+ "d40": [
+  "Iterate over all users in the Rails app to send a newsletter",
+  "Speed up the rake task that backfills the events table",
+  "Loop through millions of orders in Rails without loading them all",
+  "Update the nightly cleanup job that scans the large logs table"
+ ],
+ "d41": [
+  "Add a context argument to the Go HTTP client methods",
+  "Refactor the database query functions in store.go to accept a context",
+  "Update the Go service functions so cancellation propagates correctly",
+  "Why isn't my Go function respecting the request timeout?"
+ ],
+ "d42": [
+  "Write unit tests for the pricing functions in the Go package",
+  "Add tests for the URL parser in parser.go",
+  "Create test cases covering the edge cases of the Go date helper",
+  "Cover the validation logic in the Go user package with tests"
+ ],
+ "d43": [
+  "Start a background worker goroutine in my Go service",
+  "Add a goroutine that polls the queue every few seconds",
+  "Spawn a goroutine to refresh the cache periodically in Go",
+  "Launch a Go routine that listens for events in the background"
+ ],
+ "d44": [
+  "Handle errors in the Elixir GenServer that processes payments",
+  "Add a rescue block around the Elixir worker's database call",
+  "Wrap the Elixir message handler in try/catch for failures",
+  "How should I organize supervision for my Elixir chat server?"
+ ],
+ "d45": [
+  "Create the migration for the new orders table primary key",
+  "Set the id type for the new Ecto schema to a time-sortable UUID",
+  "Add a UUID primary key to the new projects model in Rails",
+  "Which UUID version should I use for the new users table ids?"
+ ],
+ "d46": [
+  "Add a migration for the comments table with a user_id foreign key",
+  "Create a new invoices table that references customers",
+  "Review my schema for foreign keys that are missing indexes",
+  "Add the belongs_to association for the new tasks model with its index"
+ ],
+ "d47": [
+  "Add a soft-delete column to the users table for account removal",
+  "Implement deleted_at for the customer records in our app",
+  "Make the delete action on projects keep rows instead of removing them",
+  "Should the audit logs table use soft deletes for compliance?"
+ ],
+ "d48": [
+  "Encrypt the phone number column in the customers table",
+  "Store the social security numbers in the database encrypted",
+  "Add field-level encryption to the address fields on the profile model",
+  "Protect the date_of_birth column so it's encrypted at rest"
+ ],
+ "d49": [
+  "Add a rotation schedule for the service API tokens",
+  "Write a job that expires API keys older than three months",
+  "Set up automatic renewal for our integration access tokens",
+  "Check which API tokens in the config are due for rotation"
+ ],
+ "d50": [
+  "Add a login command to our CLI tool that authenticates users",
+  "Implement browser-less authentication for the command line client",
+  "Let the CLI sign users in without asking them to paste a password",
+  "Set up the auth flow for the terminal app to get an access token"
+ ],
+ "d51": [
+  "Add rate limiting to the public search endpoint",
+  "Throttle requests to the public API by key in the Express app",
+  "Limit how often clients can call the public upload route",
+  "Add a per-key request cap to our open REST endpoints"
+ ],
+ "d52": [
+  "Standardize the error responses from our REST API",
+  "Make the 422 validation errors in the Rails API return a consistent format",
+  "Update the error handler so the API returns structured error bodies",
+  "What format should our API use for error messages to clients?"
+ ],
+ "d53": [
+  "Add pagination to the GET /invoices endpoint, it returns thousands of rows.",
+  "The users list API is slow for big accounts, how should I page through it?",
+  "Implement next-page support for the transactions listing in our REST API.",
+  "Update the audit log list handler to return results in pages."
+ ],
+ "d54": [
+  "Set up the Stripe webhook receiver in the payments service.",
+  "Write a handler for incoming partner callbacks at /hooks/shipments.",
+  "Add an endpoint that receives GitHub events and processes push payloads.",
+  "Create a route to accept notifications from our billing provider."
+ ],
+ "d55": [
+  "Write a nightly job that emails overdue invoice reminders to customers.",
+  "Add a worker that syncs inventory counts from the warehouse API.",
+  "Create a Celery task that generates monthly PDF statements for accounts.",
+  "Implement the retry-safe queue consumer for order fulfillment events."
+ ],
+ "d56": [
+  "Start a new branch for the login rate limiting work.",
+  "I need a branch for fixing the header overflow on mobile.",
+  "Create a branch and commit my changes to the reports module.",
+  "Set up a working branch for the CSV export feature."
+ ],
+ "d57": [
+  "Merge my approved pull request into main, please.",
+  "Land PR 412 on main once CI is green.",
+  "Help me merge the open pull request for the search refactor.",
+  "What's the right way to integrate this PR into the main branch?"
+ ],
+ "d58": [
+  "Open a pull request for the billing changes and add reviewers.",
+  "Create a PR for the auth middleware update and request reviews.",
+  "Draft the pull request description for my checkout fix.",
+  "Prepare the PR for the shipping module and pick reviewers."
+ ],
+ "d59": [
+  "Write a Dockerfile for our Node API service.",
+  "Containerize the Python worker so it builds smaller images.",
+  "Update the Dockerfile for the frontend build and runtime.",
+  "Make a container image for the Go backend, ready for production."
+ ],
+ "d60": [
+  "Update the base image in the Dockerfile for the reports service.",
+  "Choose the FROM line for our new Python microservice container.",
+  "Review the Dockerfiles and tell me which base images to use.",
+  "Set up docker-compose with a Postgres image for local dev."
+ ],
+ "d61": [
+  "Add a scheduled security check for our npm packages in CI.",
+  "Set up a weekly vulnerability audit for Python dependencies in GitHub Actions.",
+  "Configure CI to flag known CVEs in our Maven libraries.",
+  "How do I make the pipeline check our dependencies for security issues?"
+ ],
+ "d62": [
+  "Move the Stripe API key out of .env into proper secret storage.",
+  "Our .env has database passwords, how do we load them securely?",
+  "Add the new SendGrid token to the deployment config.",
+  "Set up local dev so I can run the app without a .env file."
+ ],
+ "d63": [
+  "Fix the onboarding screen layout so text isn't cut off.",
+  "Make the settings list on iOS readable for larger fonts.",
+  "Adjust the Android card components so labels wrap properly.",
+  "Update the checkout form styles for accessibility text sizes."
+ ],
+ "d64": [
+  "The app freezes when loading the product list on Android, fix it.",
+  "Add a call to fetch user profile when the home screen opens.",
+  "Why does the iOS app stutter during sync? Network code is in the view.",
+  "Write a function that downloads avatars for the feed screen."
+ ],
+ "d65": [
+  "Add a created_at field to the events API response.",
+  "Format the booking dates in the JSON response for the mobile app.",
+  "Write the serializer for the appointments endpoint with timestamps.",
+  "Return the due date in the invoice payload from the export route."
+ ],
+ "d66": [
+  "Add a price column to the products table in the database.",
+  "Model the order total field, including currency, in the schema.",
+  "Create a Money type for storing charges in the billing service.",
+  "Update the cart model to store item prices and currency."
+ ],
+ "d67": [
+  "Compute tax on invoice line items in the Python billing module.",
+  "Write a function that splits a bill evenly among participants.",
+  "Fix rounding errors in the discount calculation in pricing.py.",
+  "Add a currency conversion helper to the finance utilities."
+ ],
+ "d68": [
+  "Show the total price on the receipt screen with currency.",
+  "Display order amounts in the email template for each customer.",
+  "Format the cart subtotal in the web checkout page.",
+  "Render the invoice amount in the PDF generator for users."
+ ],
+ "d69": [
+  "Escribe el mensaje de error cuando la contraseña es incorrecta.",
+  "Mejora el texto que ve el usuario si falla la subida del archivo.",
+  "Cambia el aviso que aparece cuando el pago es rechazado.",
+  "Crea un mensaje para cuando la sesión caduca en la app."
+ ],
+ "d70": [
+  "Crea una función para calcular descuentos, con comentarios en español.",
+  "Añade un servicio de facturación y documenta el código en español.",
+  "Refactoriza el módulo de inventario, los comentarios están en español.",
+  "Escribe la clase para gestionar reservas con notas en español."
+ ],
+ "d71": [
+  "Añade un endpoint para cancelar reservas en la API de pedidos.",
+  "Necesito una ruta nueva para subir fotos de perfil.",
+  "Implementa el endpoint de búsqueda de productos para la app.",
+  "Crea un recurso para gestionar direcciones de envío de clientes."
+ ],
+ "d72": [
+  "Crea una tarea programada que limpie sesiones expiradas cada noche.",
+  "Añade un cron que envíe el resumen semanal a los administradores.",
+  "Programa un job que archive pedidos antiguos cada domingo.",
+  "Escribe el script que recalcula saldos cada hora en producción."
+ ],
+ "d73": [
+  "La exportación de informes de ventas tarda casi un minuto, hay que acelerarla.",
+  "El listado de productos se ralentiza mucho cuando hay más de mil filas.",
+  "Optimiza la función que recalcula los totales del carrito, va muy lenta.",
+  "La app consume demasiada memoria al procesar el archivo CSV de clientes."
+ ],
+ "d74": [
+  "Crea una función que calcule el IVA de una factura en dominio/facturacion.ts",
+  "Añade un método para aplicar descuentos por volumen a los pedidos del dominio.",
+  "Refactoriza la lógica de cálculo de precios en la capa de dominio para testearla mejor.",
+  "Necesito una función que valide si un presupuesto ha caducado según la fecha dada."
+ ]
+}

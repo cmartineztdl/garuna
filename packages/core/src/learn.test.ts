@@ -23,6 +23,8 @@ export class ScriptedLLM implements LLM {
   }
   async complete(system: string, user: string) {
     this.calls.push({ system, user });
+    if (system.includes("decide when to show"))
+      return JSON.stringify({ examples: (user.match(/^RULE \d+: (.*)$/gm) ?? []).map((r) => [`example for ${r.replace(/^RULE \d+: /, "")}`]) });
     if (system.includes("compare a NEW rule")) return JSON.stringify({ relations: (user.match(/^OLD \d+:/gm) ?? []).map(() => this.relation) });
     return "```json\n" + JSON.stringify({ lessons: this.lessons }) + "\n```";
   }
@@ -37,7 +39,7 @@ function repo(remote?: string, files: Record<string, string> = {}) {
 }
 
 function engine(llm: LLM | null, over: Record<string, unknown> = {}) {
-  const config = ConfigSchema.parse({ storePath: tempDir(), learn: { minUserMessages: 1, conflictThreshold: 0.5, reviewBroad: false }, retrieval: { minScore: 0.3, smallPoolMinScore: 0.3 }, ...over });
+  const config = ConfigSchema.parse({ storePath: tempDir(), learn: { minUserMessages: 1, conflictThreshold: 0.5, reviewBroad: false }, retrieval: { minScore: 0.2, smallPoolMinScore: 0.2, calMin: 1 }, ...over });
   return Garuna.open({ config, embedder: new FakeEmbedder(), llm });
 }
 
@@ -258,6 +260,33 @@ describe("learn + inject end to end", () => {
     await g.learn({ turns: long, cwd: repo(), agent: "a" });
     expect(llm.calls.length).toBeGreaterThan(1);
     expect(llm.calls[0]!.user).toContain("message 0");
+  });
+
+  test("learning writes example prompts on new notes and backfills older ones", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const g = engine(new ScriptedLLM([{ text: "Use bun test in this repo.", scope: "project", confidence: 0.95 }]));
+    const old = g.store.create({ body: "Ask before adding dependencies.", scope: "global" });
+    const res = await g.learn({ turns, cwd: root, agent: "a" });
+    const id = (res.lessons[0]!.outcome as { id: string }).id;
+    expect(g.store.get(id)!.meta.examples).toEqual(["example for Use bun test in this repo."]);
+    expect(g.store.get(old.meta.id)!.meta.examples).toEqual(["example for Ask before adding dependencies."]);
+  });
+
+  test("follow-up prompts are read with the previous one; a session never gets the same note twice", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const g = engine(null);
+    g.store.create({ body: "Use bun test, not jest, to run tests.", scope: "global" });
+    for (let i = 0; i < 8; i++) g.store.create({ body: `Unrelated rule number ${i} about deployment ${i}.`, scope: "global" });
+    const s = { cwd: root, agent: "claude-code", session: "s1" };
+
+    expect(await g.inject({ ...s, prompt: "go ahead" })).not.toContain("bun test"); // no topic, no history
+    expect(await g.inject({ ...s, session: "s2", prompt: "how do I run the tests with bun" })).toContain("bun test");
+    expect(await g.inject({ ...s, session: "s2", prompt: "go ahead" })).toContain("bun test"); // read with the previous prompt
+
+    expect(await g.inject({ ...s, session: "s3", dedupe: true, prompt: "how do I run the tests with bun" })).toContain("bun test");
+    expect(await g.inject({ ...s, session: "s3", dedupe: true, prompt: "run the tests with bun again" })).toBe("");
+    g.resetSession("s3"); // e.g. after compaction
+    expect(await g.inject({ ...s, session: "s3", dedupe: true, prompt: "run the tests with bun again" })).toContain("bun test");
   });
 
   test("denylisted directories neither learn nor inject", async () => {

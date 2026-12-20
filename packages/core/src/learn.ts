@@ -1,7 +1,7 @@
 import type { Config } from "./config";
 import { detectContext, type ProjectContext, scopesFor } from "./context";
 import type { Embedder } from "./embed";
-import { EXTRACT_PROMPT_VERSION, extractLessons, judge, type Lesson, type LLM } from "./extract";
+import { EXTRACT_PROMPT_VERSION, extractLessons, generateExamples, judge, type Lesson, type LLM } from "./extract";
 import type { NoteIndex } from "./index-db";
 import { redact } from "./privacy";
 import type { Store } from "./store";
@@ -97,6 +97,10 @@ export async function learn(
     if (status === "active" && supersedes.length) deps.store.supersede(note.meta.id, supersedes);
     results.push({ lesson, outcome: { kind: "created", id: note.meta.id, status, supersedes } });
   }
+  if (cfg.examples.enabled) {
+    const created = results.flatMap((r) => (r.outcome.kind === "created" ? [r.outcome.id] : []));
+    await addExamples(deps, cfg, created);
+  }
   await deps.index.sync();
   deps.store.log({
     type: "learned",
@@ -108,4 +112,38 @@ export async function learn(
     duplicates: results.filter((r) => r.outcome.kind === "duplicate").length,
   });
   return { lessons: results };
+}
+
+/**
+ * Writes example prompts on the given notes, then on up to `backfillPerRun` other active or
+ * inbox notes that have none yet (older notes, manual adds). Never throws: retrieval works
+ * without examples, only less well, and the next run tries again.
+ */
+export async function addExamples(
+  deps: { store: Store; llm: LLM },
+  cfg: Pick<Config["learn"], "examples">,
+  ids: string[],
+): Promise<number> {
+  const missing = deps.store
+    .list()
+    .notes.filter((n) => !ids.includes(n.meta.id) && ["active", "inbox"].includes(n.meta.status) && !n.meta.examples?.length)
+    .slice(0, cfg.examples.backfillPerRun)
+    .map((n) => n.meta.id);
+  const todo = [...ids, ...missing];
+  let done = 0;
+  for (let i = 0; i < todo.length; i += 20) {
+    const batch = todo.slice(i, i + 20).flatMap((id) => deps.store.get(id) ?? []);
+    try {
+      const ex = await generateExamples(deps.llm, batch.map((n) => n.body), cfg.examples.languages);
+      batch.forEach((n, j) => {
+        if (!ex[j]?.length) return;
+        deps.store.update(n.meta.id, (d) => void (d.meta.examples = ex[j]!.map(redact)));
+        done++;
+      });
+    } catch (e) {
+      deps.store.log({ type: "examples-error", error: (e as Error).message });
+      break;
+    }
+  }
+  return done;
 }

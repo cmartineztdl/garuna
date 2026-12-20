@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
+import { BACKGROUND_PROMPTS } from "./background";
 import { NoteIndex } from "./index-db";
 import { NoteParseError, parseNote, serializeNote } from "./note";
 import { DEFAULT_RETRIEVAL, formatBlock, inject, retrieve } from "./retrieve";
 import { Store } from "./store";
 import { FakeEmbedder, tempDir } from "./testing";
 
-const opts = { ...DEFAULT_RETRIEVAL, minScore: 0.3, smallPoolMinScore: 0.3 };
+const opts = { ...DEFAULT_RETRIEVAL, minScore: 0.2, smallPoolMinScore: 0.2, calMin: 1 };
 
 function setup() {
   const store = new Store(tempDir());
@@ -81,10 +82,27 @@ describe("index + retrieval", () => {
     store.create({ body: "Prefer small pull requests.", scope: "global" });
     expect(await index.sync()).toMatchObject({ added: 2, updated: 0, removed: 0 });
     expect(await index.sync()).toMatchObject({ added: 0, updated: 0 });
-    expect(embedder.calls).toBe(2);
+    // 2 notes + the generic prompts used for calibration, embedded once and cached in the index.
+    expect(embedder.calls).toBe(2 + BACKGROUND_PROMPTS.length);
+    const reopened = new NoteIndex(store, embedder);
+    store.create({ body: "Third rule.", scope: "global" });
+    await reopened.sync();
+    expect(embedder.calls).toBe(3 + BACKGROUND_PROMPTS.length);
 
     writeFileSync(a.path, readFileSync(a.path, "utf8").replace("bun test", "vitest"));
     expect(await index.sync()).toMatchObject({ updated: 1 });
+  });
+
+  test("example prompts are embedded and matched", async () => {
+    const { store, index, embedder } = setup();
+    const n = store.create({ body: "Ask before adding a new dependency.", scope: "global" });
+    store.update(n.meta.id, (d) => void (d.meta.examples = ["install axios", "añade la librería date-fns"]));
+    await index.sync();
+    const [q] = await embedder.embed(["install axios"]);
+    const [hit] = index.score(q!, ["global"]);
+    expect(hit!.note.vectors).toHaveLength(3);
+    expect(hit!.best).toBeCloseTo(1, 5); // matched through the example, not the rule text
+    expect(hit!.score).toBeLessThan(0.5);
   });
 
   test("model change wipes vectors instead of mixing them", async () => {
@@ -110,6 +128,15 @@ describe("index + retrieval", () => {
     expect(hits.map((h) => h.id)).toEqual([rails.meta.id]);
   });
 
+  test("pool scoring is still available", async () => {
+    const { store, embedder, index } = setup();
+    const a = store.create({ body: "Use bun test for unit tests.", scope: "global" });
+    store.create({ body: "Commit messages follow conventional commits.", scope: "global" });
+    await index.sync();
+    const hits = await retrieve("run unit tests with bun", ["global"], { index, embedder }, { ...opts, scoring: "pool" });
+    expect(hits.map((h) => h.id)).toEqual([a.meta.id]);
+  });
+
   test("project notes win ties via boost", async () => {
     const { store, embedder, index } = setup();
     const g = store.create({ body: "Use tabs for indentation.", scope: "global" });
@@ -123,7 +150,7 @@ describe("index + retrieval", () => {
     const { store, embedder, index } = setup();
     store.create({ body: "Use bun test for unit tests.", scope: "global" });
     await index.sync();
-    const block = await inject("SECRET-PROMPT run unit tests with bun", ["global"], { index, embedder, store }, { agent: "claude-code" }, opts);
+    const { block } = await inject("SECRET-PROMPT run unit tests with bun", ["global"], { index, embedder, store }, { agent: "claude-code" }, opts);
     expect(block).toContain("- [global] Use bun test for unit tests.");
     const log = readFileSync(store.eventsPath, "utf8");
     expect(log).toContain('"type":"injected"');

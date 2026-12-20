@@ -39,6 +39,7 @@ Memory
   edit <id>                                                       Open the note in $EDITOR
   context [--cwd DIR]                                             Show detected project and scopes
   preview <prompt> [--cwd DIR]                                    Show what would be injected for a prompt
+  examples                                                        Write example prompts on notes that have none (calls the extractor)
   stats [--days 30] [--json]                                      Usage: injections, learning, review, unused and ineffective notes
 
 Interfaces
@@ -226,6 +227,17 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
 
+    case "examples": {
+      const g = Garuna.open();
+      const missing = () => g.store.list().notes.filter((n) => ["active", "inbox"].includes(n.meta.status) && !n.meta.examples?.length).length;
+      const before = missing();
+      if (!before) return out("Every active and inbox note has example prompts.");
+      out(`${before} notes without example prompts; asking the extractor…`);
+      const n = await g.backfillExamples();
+      g.close();
+      return out(`added examples to ${n} notes${missing() ? ` (${missing()} still missing: see the log)` : ""}`);
+    }
+
     case "stats": {
       const g = Garuna.open({ llm: null });
       const st = computeStats(g.store, Number(o.days ?? 30));
@@ -371,6 +383,8 @@ async function main(argv: string[]): Promise<void> {
       const g = Garuna.open({ config: cfg, llm: null });
       const { notes, errors } = g.store.list();
       lines.push(`${ok(errors.length === 0)} store         ${cfg.storePath} (${notes.length} notes${errors.length ? `, ${errors.length} unreadable` : ""})`);
+      const noExamples = notes.filter((n) => ["active", "inbox"].includes(n.meta.status) && !n.meta.examples?.length).length;
+      lines.push(`${noExamples ? "--  " : "ok  "} examples      ${noExamples ? `${noExamples} notes without example prompts (found less often; filled during learning, or run garuna examples)` : "every note has example prompts"}`);
       try {
         const t = performance.now();
         await g.embedder.embed(["doctor"], "query");

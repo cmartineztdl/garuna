@@ -15,6 +15,8 @@ export const NoteMetaSchema = z
     status: z.enum(STATUSES).default("active"),
     supersedes: z.array(z.string()).default([]),
     superseded_by: z.string().nullable().default(null),
+    /** Prompts this rule should answer; also matched at retrieval. Written at extraction or by `garuna examples`. */
+    examples: z.array(z.string()).optional(),
     source: z
       .object({
         agent: z.string(),

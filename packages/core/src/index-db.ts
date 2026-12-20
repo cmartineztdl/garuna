@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
+import { BACKGROUND_PROMPTS } from "./background";
 import { cosine, type Embedder } from "./embed";
 import type { Status } from "./note";
 import type { Store, StoredNote } from "./store";
@@ -10,7 +11,12 @@ export interface IndexedNote {
   status: Status;
   tags: string[];
   body: string;
+  /** Embedding of the rule text. */
   vector: Float32Array;
+  /** Embeddings of the rule text, then of each example prompt. */
+  vectors: Float32Array[];
+  /** Per vector: mean and standard deviation of its cosine against generic prompts. */
+  cal: [number, number][];
 }
 
 export interface SyncResult {
@@ -20,12 +26,47 @@ export interface SyncResult {
   errors: { path: string; error: string }[];
 }
 
+/** How one note scores against one query. */
+export interface NoteScore {
+  note: IndexedNote;
+  /** Cosine of the rule text (used for duplicates and conflicts). */
+  score: number;
+  /** Best cosine over rule text and examples. */
+  best: number;
+  /** Best calibrated score over rule text and examples: (cos − mean) / sd. */
+  cal: number;
+}
+
+const toBlob = (vs: Float32Array[]) => {
+  const out = new Float32Array(vs.reduce((a, v) => a + v.length, 0));
+  let o = 0;
+  for (const v of vs) {
+    out.set(v, o);
+    o += v.length;
+  }
+  return new Uint8Array(out.buffer);
+};
+const fromBlob = (b: Uint8Array, dim: number) => {
+  const all = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+  const out: Float32Array[] = [];
+  for (let i = 0; i < all.length; i += dim) out.push(all.subarray(i, i + dim));
+  return out;
+};
+
+function calibrate(v: Float32Array, background: Float32Array[]): [number, number] {
+  const c = background.map((b) => cosine(v, b));
+  const mean = c.reduce((a, x) => a + x, 0) / c.length;
+  const sd = Math.sqrt(c.reduce((a, x) => a + (x - mean) ** 2, 0) / c.length);
+  return [mean, Math.max(sd, 0.01)]; // floor: a note that matches nothing generic must not explode
+}
+
 /**
  * Rebuildable cache of note metadata + embeddings. Brute-force cosine search is
  * fine for thousands of short notes; swap in sqlite-vec behind this class if needed.
  */
 export class NoteIndex {
   private db: Database;
+  private background: Float32Array[] | null = null;
 
   constructor(
     private store: Store,
@@ -35,24 +76,36 @@ export class NoteIndex {
     this.db = new Database(path, { create: true });
     this.db.exec("PRAGMA busy_timeout = 5000");
     this.db.exec("PRAGMA journal_mode = WAL");
-    this.db.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
-    this.ensureModel();
+    this.db.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value BLOB NOT NULL)");
+    this.ensureLayout();
   }
 
   /**
-   * Vectors from different models (or index layouts) must never mix: rebuild on change.
-   * v3: notes embedded as "query" (symmetric, see eval/RESULTS.md) and tags stored.
+   * Vectors from different models, background sets or index layouts must never mix: rebuild on change.
+   * v4: rule text + example prompts per note, each with a calibration against BACKGROUND_PROMPTS.
    */
-  private ensureModel(): void {
-    const want = `${this.embedder.modelId}@${this.embedder.dim}@v3`;
+  private ensureLayout(): void {
+    const want = `${this.embedder.modelId}@${this.embedder.dim}@v4@bg${Bun.hash(BACKGROUND_PROMPTS.join("\n")).toString(16)}`;
     const row = this.db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'model'").get();
-    if (row?.value !== want) {
+    if (String(row?.value ?? "") !== want) {
       this.db.exec("DROP TABLE IF EXISTS notes");
+      this.db.query("DELETE FROM meta WHERE key = 'background'").run();
       this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('model', ?)").run(want);
     }
     this.db.exec(`CREATE TABLE IF NOT EXISTS notes (
       id TEXT PRIMARY KEY, scope TEXT NOT NULL, status TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]',
-      body TEXT NOT NULL, hash TEXT NOT NULL, vector BLOB NOT NULL)`);
+      body TEXT NOT NULL, hash TEXT NOT NULL, vectors BLOB NOT NULL, cal TEXT NOT NULL)`);
+  }
+
+  private async backgroundVectors(): Promise<Float32Array[]> {
+    if (this.background) return this.background;
+    const row = this.db.query<{ value: Uint8Array }, []>("SELECT value FROM meta WHERE key = 'background'").get();
+    if (row) this.background = fromBlob(row.value, this.embedder.dim);
+    else {
+      this.background = await this.embedder.embed(BACKGROUND_PROMPTS, "query");
+      this.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('background', ?)").run(toBlob(this.background));
+    }
+    return this.background;
   }
 
   /** Brings the index in line with the notes on disk (hand edits included). */
@@ -62,19 +115,20 @@ export class NoteIndex {
       this.db.query<{ id: string; hash: string }, []>("SELECT id, hash FROM notes").all().map((r) => [r.id, r.hash]),
     );
     const stale: StoredNote[] = notes.filter((n) => existing.get(n.meta.id) !== n.hash);
-    const vectors = await this.embedder.embed(
-      stale.map((n) => n.body),
-      "query",
-    );
+    const texts = stale.map((n) => [n.body, ...(n.meta.examples ?? [])]);
+    const flat = texts.length ? await this.embedder.embed(texts.flat(), "query") : [];
+    const bg = stale.length ? await this.backgroundVectors() : [];
     const upsert = this.db.query(
-      "INSERT OR REPLACE INTO notes (id, scope, status, tags, body, hash, vector) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO notes (id, scope, status, tags, body, hash, vectors, cal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const seen = new Set(notes.map((n) => n.meta.id));
     const gone = [...existing.keys()].filter((id) => !seen.has(id));
     this.db.transaction(() => {
+      let o = 0;
       stale.forEach((n, i) => {
-        const v = vectors[i]!;
-        upsert.run(n.meta.id, n.meta.scope, n.meta.status, JSON.stringify(n.meta.tags), n.body, n.hash, new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+        const vs = flat.slice(o, o + texts[i]!.length);
+        o += texts[i]!.length;
+        upsert.run(n.meta.id, n.meta.scope, n.meta.status, JSON.stringify(n.meta.tags), n.body, n.hash, toBlob(vs), JSON.stringify(vs.map((v) => calibrate(v, bg))));
       });
       for (const id of gone) this.db.query("DELETE FROM notes WHERE id = ?").run(id);
     })();
@@ -87,18 +141,36 @@ export class NoteIndex {
     const sp = scopes.map(() => "?").join(",");
     const st = statuses.map(() => "?").join(",");
     return this.db
-      .query<{ id: string; scope: string; status: Status; tags: string; body: string; vector: Uint8Array }, string[]>(
-        `SELECT id, scope, status, tags, body, vector FROM notes WHERE scope IN (${sp}) AND status IN (${st})`,
+      .query<{ id: string; scope: string; status: Status; tags: string; body: string; vectors: Uint8Array; cal: string }, string[]>(
+        `SELECT id, scope, status, tags, body, vectors, cal FROM notes WHERE scope IN (${sp}) AND status IN (${st})`,
       )
       .all(...scopes, ...statuses)
-      .map((r) => ({ ...r, tags: JSON.parse(r.tags) as string[], vector: new Float32Array(r.vector.buffer.slice(r.vector.byteOffset, r.vector.byteOffset + r.vector.byteLength)) }));
+      .map((r) => {
+        const vectors = fromBlob(r.vectors, this.embedder.dim);
+        return { id: r.id, scope: r.scope, status: r.status, body: r.body, tags: JSON.parse(r.tags) as string[], vector: vectors[0]!, vectors, cal: JSON.parse(r.cal) as [number, number][] };
+      });
   }
 
-  /** Nearest notes to an already-embedded vector. */
+  /** Nearest notes by rule text only (duplicates, conflicts, search), best first. */
   nearest(vector: Float32Array, scopes: string[], statuses: Status[] = ["active"]): { note: IndexedNote; score: number }[] {
     return this.candidates(scopes, statuses)
       .map((note) => ({ note, score: cosine(vector, note.vector) }))
       .sort((a, b) => b.score - a.score);
+  }
+
+  /** Every candidate scored against a query, over rule text and example prompts. */
+  score(vector: Float32Array, scopes: string[], statuses: Status[] = ["active"]): NoteScore[] {
+    return this.candidates(scopes, statuses).map((note) => {
+      let best = -1;
+      let cal = Number.NEGATIVE_INFINITY;
+      note.vectors.forEach((v, i) => {
+        const c = cosine(vector, v);
+        const [mean, sd] = note.cal[i] ?? [0, 1];
+        best = Math.max(best, c);
+        cal = Math.max(cal, (c - mean) / sd);
+      });
+      return { note, score: cosine(vector, note.vector), best, cal };
+    });
   }
 
   close(): void {

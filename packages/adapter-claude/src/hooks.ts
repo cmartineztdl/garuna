@@ -69,6 +69,11 @@ export async function handleHook(
     switch (event) {
       case "session-start": {
         if (!deps.garuna) await ensureServer(cfg, spawn);
+        // After compaction or /clear the model no longer has earlier injections: allow them again.
+        if (input.session_id && (input.source === "compact" || input.source === "clear")) {
+          if (deps.garuna) deps.garuna().resetSession(input.session_id);
+          else await callServer(cfg, "/api/session/reset", { session: input.session_id }, 300);
+        }
         const g = deps.garuna?.() ?? Garuna.open({ config: cfg, llm: null });
         try {
           if (input.session_id && input.transcript_path && !isDenied(cwd, cfg.privacy.denylist))
@@ -91,7 +96,8 @@ export async function handleHook(
 
       case "user-prompt-submit": {
         if (!input.prompt?.trim()) return "";
-        const req = { prompt: input.prompt, cwd, agent: AGENT, session: input.session_id };
+        // Claude Code keeps injected context in the conversation: don't repeat a note within a session.
+        const req = { prompt: input.prompt, cwd, agent: AGENT, session: input.session_id, dedupe: true };
         const viaServer = deps.garuna ? null : await callServer<{ block: string }>(cfg, "/api/inject", req, SERVER_TIMEOUT_MS);
         if (viaServer) return promptOutput(viaServer.block);
         // Cold path: answer in-process (slower, loads the model) and warm the server for next time.

@@ -4,12 +4,21 @@ import { scopeKind } from "./note";
 import type { Store } from "./store";
 
 export interface RetrievalOptions {
+  /**
+   * "pool": z-score of each note's cosine within this query's candidate pool.
+   * "calibrated": each note's cosine measured against its own baseline on generic prompts.
+   */
+  scoring: "pool" | "calibrated";
+  /** Required calibrated score (+ boosts) when scoring is "calibrated". */
+  calMin: number;
+  /** Keep only notes scoring within this much of the best one (Infinity: off). */
+  relMargin: number;
   topK: number;
   /** Absolute cosine floor: nothing below this is ever injected. */
   minScore: number;
   /** Required z-score of (cosine + boosts) within the query's candidate pool. */
   zMin: number;
-  /** z-score bonus per shared content word (max 2) between prompt and note. */
+  /** Score bonus per shared content word (max 2) between prompt and note (tuned for calibrated scoring). */
   lexWeight: number;
   /** Below this many candidates z-scores are unstable: fall back to `smallPoolMinScore`. */
   smallPool: number;
@@ -19,19 +28,27 @@ export interface RetrievalOptions {
   projectBoost: number;
   /** Prompts are truncated before embedding. */
   maxPromptChars: number;
+  /** A prompt with at most this many content words is read together with the previous one. */
+  followupMaxWords: number;
 }
 
 // Tuned by eval/retrieval.ts (see eval/RESULTS.md) for multilingual-e5-small.
+// Calibrated scoring is independent of store size; pool z-scores pass noise once a store
+// holds ~100 notes (the best of 100 random notes is ~2.5 sd above the mean by chance).
 export const DEFAULT_RETRIEVAL: RetrievalOptions = {
-  topK: 5,
+  scoring: "calibrated",
+  calMin: 4,
+  relMargin: 0.5,
+  topK: 3,
   minScore: 0.78,
   zMin: 2.5,
-  lexWeight: 0.5,
+  lexWeight: 1,
   smallPool: 8,
   smallPoolMinScore: 0.8,
   maxInjectChars: 2000,
   projectBoost: 0.25,
   maxPromptChars: 2000,
+  followupMaxWords: 3,
 };
 
 export interface Retrieved {
@@ -51,35 +68,77 @@ export function contentStems(text: string): Set<string> {
   return new Set(words.map((w) => w.slice(0, 5)).filter((w) => !STOPWORDS.has(w)));
 }
 
+export function isFollowUp(prompt: string, maxWords = DEFAULT_RETRIEVAL.followupMaxWords): boolean {
+  return prompt.length < 80 && contentStems(prompt).size <= maxWords;
+}
+
+/** "yes, go ahead" carries no topic: read it together with the previous prompt of the session. */
+export function contextualPrompt(prompt: string, prev?: string, maxWords = DEFAULT_RETRIEVAL.followupMaxWords): string {
+  return prev && isFollowUp(prompt, maxWords) ? `${prev}\n${prompt}` : prompt;
+}
+
+/**
+ * Notes for a prompt. A short prompt that finds nothing on its own ("yes, go ahead") is
+ * retried together with the session's previous prompt; a short topical prompt
+ * ("run the unit tests") keeps its own results and is never mixed with an old topic.
+ */
 export async function retrieve(
   prompt: string,
   scopes: string[],
   deps: { index: NoteIndex; embedder: Embedder },
   opts: RetrievalOptions = DEFAULT_RETRIEVAL,
+  ctx: { prev?: string; usedPrev?: boolean } = {},
 ): Promise<Retrieved[]> {
-  const text = prompt.trim().slice(0, opts.maxPromptChars);
+  const own = await retrieveText(prompt.trim(), scopes, deps, opts);
+  if (own.length || !ctx.prev || !isFollowUp(prompt.trim(), opts.followupMaxWords)) return own;
+  ctx.usedPrev = true; // tells the caller this prompt leaned on the previous one
+  return retrieveText(contextualPrompt(prompt.trim(), ctx.prev, opts.followupMaxWords), scopes, deps, opts);
+}
+
+async function retrieveText(
+  prompt: string,
+  scopes: string[],
+  deps: { index: NoteIndex; embedder: Embedder },
+  opts: RetrievalOptions,
+): Promise<Retrieved[]> {
+  const text = prompt.slice(0, opts.maxPromptChars);
   if (!text) return [];
   const [q] = await deps.embedder.embed([text], "query");
   // "always" notes are loaded once per session (Garuna.alwaysBlock), not per prompt.
-  const pool = deps.index.nearest(q!, scopes).filter((p) => !p.note.tags.includes("always"));
+  const pool = deps.index.score(q!, scopes).filter((p) => !p.note.tags.includes("always"));
   if (pool.length === 0) return [];
 
   const qStems = contentStems(text);
-  const cos = pool.map((p) => p.score);
-  const mean = cos.reduce((a, b) => a + b, 0) / cos.length;
-  const sd = Math.sqrt(cos.reduce((a, b) => a + (b - mean) ** 2, 0) / cos.length) || 1;
-  const small = pool.length < opts.smallPool;
+  const boosts = (note: (typeof pool)[number]["note"]) => {
+    const shared = [...contentStems(`${note.body} ${note.tags.join(" ")}`)].filter((w) => qStems.has(w)).length;
+    const project = note.scope.startsWith("project:") ? opts.projectBoost : 0;
+    return { shared, bonus: opts.lexWeight * Math.min(shared, 2) + project };
+  };
 
-  return pool
-    .map(({ note, score }) => {
-      const shared = [...contentStems(`${note.body} ${note.tags.join(" ")}`)].filter((w) => qStems.has(w)).length;
-      const project = note.scope.startsWith("project:") ? opts.projectBoost : 0;
-      const z = (score - mean) / sd + opts.lexWeight * Math.min(shared, 2) + project;
-      return { id: note.id, scope: note.scope, body: note.body, cos: score, z, shared };
-    })
-    // Small pools: z-scores are meaningless, so require a high cosine AND a shared word (or a very high cosine).
-    .filter((r) => r.cos >= opts.minScore && (small ? r.cos >= opts.smallPoolMinScore && (r.shared > 0 || r.cos >= 0.9) : r.z >= opts.zMin))
-    .sort((a, b) => b.z - a.z)
+  let scored: { id: string; scope: string; body: string; cos: number; z: number; pass: boolean }[];
+  if (opts.scoring === "calibrated") {
+    // Independent of the pool: a note passes on how far this prompt is above its own baseline.
+    scored = pool.map(({ note, best, cal }) => {
+      const z = cal + boosts(note).bonus;
+      return { id: note.id, scope: note.scope, body: note.body, cos: best, z, pass: best >= opts.minScore && z >= opts.calMin };
+    });
+  } else {
+    const cos = pool.map((p) => p.best);
+    const mean = cos.reduce((a, b) => a + b, 0) / cos.length;
+    const sd = Math.sqrt(cos.reduce((a, b) => a + (b - mean) ** 2, 0) / cos.length) || 1;
+    const small = pool.length < opts.smallPool;
+    scored = pool.map(({ note, best }) => {
+      const { shared, bonus } = boosts(note);
+      const z = (best - mean) / sd + bonus;
+      // Small pools: z-scores are meaningless, so require a high cosine AND a shared word (or a very high cosine).
+      const pass = best >= opts.minScore && (small ? best >= opts.smallPoolMinScore && (shared > 0 || best >= 0.9) : z >= opts.zMin);
+      return { id: note.id, scope: note.scope, body: note.body, cos: best, z, pass };
+    });
+  }
+  const passed = scored.filter((r) => r.pass).sort((a, b) => b.z - a.z);
+  const top = passed[0]?.z ?? 0;
+  return passed
+    .filter((r) => r.z >= top - opts.relMargin)
     .slice(0, opts.topK)
     .map(({ id, scope, body, cos }) => ({ id, scope, body, score: cos }));
 }
@@ -98,15 +157,20 @@ export function formatBlock(items: Retrieved[], maxChars: number): string {
   return out === open ? "" : out + close;
 }
 
-/** Retrieve + format + log (ids and scores only, never the prompt). */
+/**
+ * Retrieve + format + log (ids and scores only, never the prompt).
+ * `prev`: the session's previous prompt, for follow-ups. `exclude`: notes the agent already has.
+ */
 export async function inject(
   prompt: string,
   scopes: string[],
   deps: { index: NoteIndex; embedder: Embedder; store: Store },
-  ctx: { agent: string; session?: string },
+  ctx: { agent: string; session?: string; prev?: string; exclude?: ReadonlySet<string> },
   opts: RetrievalOptions = DEFAULT_RETRIEVAL,
-): Promise<string> {
-  const items = await retrieve(prompt, scopes, deps, opts);
+): Promise<{ block: string; items: Retrieved[]; usedPrev: boolean }> {
+  const rctx: { prev?: string; usedPrev?: boolean } = { prev: ctx.prev };
+  const found = await retrieve(prompt, scopes, deps, opts, rctx);
+  const items = ctx.exclude ? found.filter((r) => !ctx.exclude!.has(r.id)) : found;
   const block = formatBlock(items, opts.maxInjectChars);
   deps.store.log({
     type: "injected",
@@ -114,6 +178,7 @@ export async function inject(
     session: ctx.session,
     promptHash: Bun.hash(prompt).toString(16),
     hits: items.map((r) => ({ id: r.id, score: Number(r.score.toFixed(4)) })),
+    ...(found.length > items.length ? { repeated: found.length - items.length } : {}),
   });
-  return block;
+  return { block, items, usedPrev: rctx.usedPrev === true };
 }

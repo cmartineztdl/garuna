@@ -54,7 +54,13 @@ export function createHandler(g: Garuna, token: string, port: number) {
 
       if (url.pathname === "/api/inject" && req.method === "POST") {
         if (typeof body.prompt !== "string" || typeof body.cwd !== "string") return err(400, "prompt and cwd required");
-        return json({ block: await g.inject({ prompt: body.prompt, cwd: body.cwd, agent: String(body.agent ?? "unknown"), session: body.session }) });
+        const session = typeof body.session === "string" ? body.session : undefined;
+        return json({ block: await g.inject({ prompt: body.prompt, cwd: body.cwd, agent: String(body.agent ?? "unknown"), session, dedupe: body.dedupe === true }) });
+      }
+      if (url.pathname === "/api/session/reset" && req.method === "POST") {
+        if (typeof body.session !== "string") return err(400, "session required");
+        g.resetSession(body.session);
+        return json({ ok: true });
       }
       if (url.pathname === "/api/notes" && req.method === "GET") {
         const status = url.searchParams.get("status");

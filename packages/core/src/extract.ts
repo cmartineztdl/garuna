@@ -35,6 +35,23 @@ export const JUDGE_SYSTEM = `You compare a NEW rule with numbered OLD rules from
 - "unrelated": otherwise, including compatible or complementary rules.
 Answer with JSON only: {"relations":["duplicate"|"contradicts"|"unrelated", ...]} with exactly one entry per OLD rule.`;
 
+export const EXAMPLES_SYSTEM = `You help a memory system decide when to show a coding agent one of a developer's rules.
+
+For each numbered RULE, write 4 short prompts (4 to 15 words) that the developer might type to a coding agent in a situation where that rule matters. Each prompt must describe a task or question, as a developer would actually phrase it; never restate or mention the rule. Vary the situations: different tasks, files and phrasings. {LANGS}
+
+Respond with JSON only: {"examples":[["…","…","…","…"], …]} with exactly one array per RULE, in order.`;
+
+/** Example prompts for each rule (one call per batch). `languages` empty → the rule's own language. */
+export async function generateExamples(llm: LLM, rules: string[], languages: string[] = []): Promise<string[][]> {
+  if (rules.length === 0) return [];
+  const langs = languages.length
+    ? `Write the prompts in these languages, spread evenly: ${languages.join(", ")}.`
+    : "Write the prompts in the language the rule is written in.";
+  const out = parseJsonObject(await llm.complete(EXAMPLES_SYSTEM.replace("{LANGS}", langs), rules.map((r, i) => `RULE ${i + 1}: ${r}`).join("\n"))) as { examples?: unknown[] };
+  const ex = Array.isArray(out.examples) ? out.examples : [];
+  return rules.map((_, i) => (Array.isArray(ex[i]) ? (ex[i] as unknown[]).filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, 6) : []));
+}
+
 export const LessonSchema = z.object({
   text: z.string().min(3).max(600),
   scope: z.string(),

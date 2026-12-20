@@ -35,6 +35,9 @@ export const ConfigSchema = z.object({
   embedding: z.object({ model: z.string().default(DEFAULT_EMBEDDING_MODEL) }).prefault({}),
   retrieval: z
     .object({
+      scoring: z.enum(["pool", "calibrated"]).default(DEFAULT_RETRIEVAL.scoring),
+      calMin: z.number().default(DEFAULT_RETRIEVAL.calMin),
+      relMargin: z.number().default(DEFAULT_RETRIEVAL.relMargin),
       topK: z.number().int().positive().default(DEFAULT_RETRIEVAL.topK),
       minScore: z.number().default(DEFAULT_RETRIEVAL.minScore),
       zMin: z.number().default(DEFAULT_RETRIEVAL.zMin),
@@ -44,6 +47,7 @@ export const ConfigSchema = z.object({
       maxInjectChars: z.number().int().positive().default(DEFAULT_RETRIEVAL.maxInjectChars),
       projectBoost: z.number().default(DEFAULT_RETRIEVAL.projectBoost),
       maxPromptChars: z.number().int().positive().default(DEFAULT_RETRIEVAL.maxPromptChars),
+      followupMaxWords: z.number().int().min(0).default(DEFAULT_RETRIEVAL.followupMaxWords),
     })
     .prefault({}),
   learn: z
@@ -60,6 +64,8 @@ export const ConfigSchema = z.object({
       /** Neighbours at or above this cosine go to the judge (contradictions measured from 0.86). */
       conflictThreshold: z.number().default(0.84),
       judgeTopK: z.number().int().positive().default(3),
+      /** Example prompts per note (matched at retrieval). Languages empty → the rule's own language (measured better). */
+      examples: z.object({ enabled: z.boolean().default(true), languages: z.array(z.string()).default([]), backfillPerRun: z.number().int().min(0).default(20) }).prefault({}),
       /** Long sessions are split into windows of maxTranscriptChars; at most this many (most recent) are read. */
       maxWindows: z.number().int().positive().default(4),
       minUserMessages: z.number().int().default(2),

@@ -79,23 +79,31 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
 ## Index and retrieval
 
 - The embedding model is local and in-process: `Xenova/multilingual-e5-small`.
-  The index stores a layout key (`model@dim@v3`). On a mismatch it drops and
+  The index stores a layout key (`model@dim@v4@bg<hash>`). On a mismatch it drops and
   rebuilds the table rather than mix vectors. Bump the version suffix whenever
   you change what gets embedded or stored.
-- **Notes and prompts are both embedded with kind `"query"`** (symmetric e5
+- **Notes, examples and prompts are all embedded with kind `"query"`** (symmetric e5
   prefix). The eval showed this separates better than `passage:` for short
   rules.
 - Lessons may be in Spanish or English. Check recall on the mixed-language
   fixture before changing the model. e5-base and MiniLM were measured: no
   better, and 6–12x slower to load.
-- Query (`retrieve.ts`): embed the prompt (truncated), take the pool of
-  `status=active` notes in candidate scopes excluding the `always` tag, then
-  score each note: z-score of its cosine within the pool, plus `lexWeight` ×
-  shared content-word stems (max 2, body and tags), plus `projectBoost` for
-  project notes. Keep notes with cosine ≥ `minScore` and z ≥ `zMin`, then take
-  `topK`.
-- Pools smaller than `smallPool` (8): z is meaningless, so require cosine ≥
-  `smallPoolMinScore` **and** a shared word, or cosine ≥ 0.9.
+- Query (`retrieve.ts`, default `scoring: "calibrated"`): embed the prompt; for
+  every active note in the candidate scopes (excluding the `always` tag) score
+  each of its vectors (rule text, then each example prompt) as
+  `(cos − mean) / sd`, where mean and sd come from that vector's cosines on
+  `BACKGROUND_PROMPTS` (stored in the index as `cal`). Take the best vector, add
+  `lexWeight` (1.0) × shared content-word stems (max 2) and `projectBoost`
+  (0.25). Keep notes with best cosine ≥ `minScore`, score ≥ `calMin` (4.0) and
+  within `relMargin` (0.5) of the top note; at most `topK` (3).
+- A prompt with ≤ `followupMaxWords` content words that finds nothing on its
+  own is retried as `previous prompt + prompt` (the session's previous prompt
+  lives in memory in the engine, never on disk).
+- `examples` (frontmatter, optional): prompts the rule should answer, generated
+  by the extractor model (`generateExamples`) and editable by hand. They change
+  the note's hash, so the index re-embeds them.
+- Changing `BACKGROUND_PROMPTS` or the index layout rebuilds the index: the
+  layout key includes a hash of the list.
 - **`always` tag**: topic-free behaviour rules (reply language, verbosity).
   These load once per session (`Garuna.alwaysBlock`) and are never retrieved
   per prompt.
@@ -117,8 +125,8 @@ Defaults live in code (`DEFAULT_RETRIEVAL` in `retrieve.ts`, `ConfigSchema`
 in `config.ts`) and were tuned by `extraction-eval`:
 
 - `storePath`, `embedding.model`
-- `retrieval.{topK, minScore, zMin, lexWeight, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars}`
-- `learn.{enabled, autoWriteThreshold, dedupeThreshold, conflictThreshold, minUserMessages, maxTranscriptChars}`
+- `retrieval.{scoring, calMin, relMargin, topK, minScore, zMin, lexWeight, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars, followupMaxWords}`
+- `learn.{enabled, autoWriteThreshold, reviewBroad, dedupeThreshold, conflictThreshold, judgeTopK, examples.{enabled, languages, backfillPerRun}, minUserMessages, maxTranscriptChars, maxWindows}`
 - `extractor`
 - `privacy.{denylist, redact}`
 - `server.port`

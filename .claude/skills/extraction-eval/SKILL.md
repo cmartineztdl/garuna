@@ -45,8 +45,13 @@ Cover at least:
 
 In `packages/core`:
 
-- `bun run eval:retrieval [--model <id>] [--record]` runs locally for free. It
-  drives the real Store → NoteIndex → `retrieve()` path and sweeps `zMin`.
+- `bun run eval:retrieval [--suite base|extended|both] [--scoring pool|calibrated] [--no-examples] [--no-followup] [--unrelated-prev] [--record]`
+  runs locally for free. It drives the real Store → NoteIndex → `retrieve()`
+  path, sweeps the threshold, reports per-category results on the extended
+  suite and flags example prompts that nearly copy a test prompt.
+- `bun eval/gen-examples.ts` regenerates `fixtures/retrieval-examples.json`
+  (calls the extractor model). Regenerate it when the examples prompt
+  (`EXAMPLES_SYSTEM`) changes; the generator never sees the test prompts.
 - `bun run eval:extraction [--runs 3] [--record]` uses the extractor in the
   active config (`GARUNA_CONFIG`). Point it at a nonexistent path to use the
   defaults (`claude-cli:haiku`). **It calls a real model: ask the user
@@ -56,8 +61,9 @@ LLM outputs vary, so use 3 runs for anything you record. `--record` appends to
 `eval/RESULTS.md` (date, provider, prompt version and hash, metrics). Compare
 against the previous entry before claiming an improvement.
 
-Current baselines: retrieval P 0.80 / R 0.50 at `zMin` 2.5, and extraction
-P 1.00 / R 1.00 on 8 cases. The extraction fixture is too easy, so add a hard
+Current baselines: retrieval P 0.95 / R 0.56 (base suite) and P 0.72 / R 0.53
+(extended, 102 notes) with no noise on unrelated prompts; extraction P 1.00 /
+R 1.00 on 8 cases. The extraction fixture is too easy, so add a hard
 case whenever a real failure shows up.
 
 ## Extraction prompt rules

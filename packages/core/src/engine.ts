@@ -3,7 +3,7 @@ import { detectContext, scopesFor } from "./context";
 import { type Embedder, LocalEmbedder } from "./embed";
 import { createLLM, type LLM } from "./extract";
 import { NoteIndex } from "./index-db";
-import { type LearnInput, type LearnResult, learn } from "./learn";
+import { addExamples, type LearnInput, type LearnResult, learn } from "./learn";
 import { isDenied } from "./privacy";
 import { formatBlock, inject } from "./retrieve";
 import { Store, type StoredNote } from "./store";
@@ -15,12 +15,31 @@ export interface InjectInput {
   cwd: string;
   agent: string;
   session?: string;
+  /**
+   * Skip notes already injected earlier in this session. For agents that keep injected
+   * context in the conversation (Claude Code); call resetSession after compaction.
+   */
+  dedupe?: boolean;
+}
+
+/** Small bounded map: per-session memory must not grow without limit in a long-lived server. */
+class Bounded<V> extends Map<string, V> {
+  constructor(private max = 500) {
+    super();
+  }
+  override set(k: string, v: V) {
+    if (!this.has(k) && this.size >= this.max) this.delete(this.keys().next().value!);
+    return super.set(k, v);
+  }
 }
 
 /** Facade the adapters, CLI and server use. One instance per process; keeps the model warm. */
 export class Garuna {
   readonly store: Store;
   readonly index: NoteIndex;
+  /** Per session, in memory only (never on disk): last topical prompt, and notes already injected. */
+  private lastPrompt = new Bounded<string>();
+  private injected = new Bounded<Set<string>>();
 
   constructor(
     readonly config: Config,
@@ -43,7 +62,30 @@ export class Garuna {
     if (isDenied(input.cwd, this.config.privacy.denylist)) return "";
     await this.index.sync();
     const scopes = scopesFor(detectContext(input.cwd));
-    return inject(input.prompt, scopes, this, { agent: input.agent, session: input.session }, this.config.retrieval);
+    const sid = input.session;
+    const seen = sid && input.dedupe ? (this.injected.get(sid) ?? new Set<string>()) : undefined;
+    const { block, items, usedPrev } = await inject(
+      input.prompt,
+      scopes,
+      this,
+      { agent: input.agent, session: sid, prev: sid ? this.lastPrompt.get(sid) : undefined, exclude: seen },
+      this.config.retrieval,
+    );
+    if (sid) {
+      // A prompt becomes the context for the next one unless it had to borrow this one.
+      if (!usedPrev && input.prompt.trim()) this.lastPrompt.set(sid, input.prompt.trim().slice(0, 500));
+      if (seen) {
+        for (const r of items) seen.add(r.id);
+        this.injected.set(sid, seen);
+      }
+    }
+    return block;
+  }
+
+  /** Forget what this session was given (after compaction or /clear the agent no longer has it). */
+  resetSession(session: string): void {
+    this.injected.delete(session);
+    this.lastPrompt.delete(session);
   }
 
   /**
@@ -79,6 +121,14 @@ export class Garuna {
     const res = await this.learn({ ...input, turns: input.turns.slice(Math.max(0, prev - 2)) });
     this.store.setState(key, { turns: input.turns.length });
     return res;
+  }
+
+  /** Writes example prompts on active/inbox notes that have none (all of them, or up to `limit`). */
+  async backfillExamples(limit = Number.POSITIVE_INFINITY): Promise<number> {
+    if (!this.llm) throw new Error("no extractor configured: examples are written by the extractor model");
+    const n = await addExamples({ store: this.store, llm: this.llm }, { examples: { ...this.config.learn.examples, backfillPerRun: limit } }, []);
+    await this.index.sync();
+    return n;
   }
 
   /** inbox → active, applying any supersede the note proposed. */
