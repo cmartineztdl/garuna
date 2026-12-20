@@ -63,19 +63,15 @@ Learning needs a model to read finished sessions. The default is the `claude`
 command (your Claude Code login). Without it, set `extractor` in the settings
 file to the Anthropic API, Ollama or an OpenAI-compatible server.
 
-> Not on npm yet. Until the first release, build the same package from this
-> repo: `bun install && bun scripts/build-npm.ts`, then
-> `(cd dist/npm && npm pack) && npm install -g dist/npm/zure-garuna-*.tgz`.
-
 To disconnect an agent: `garuna uninstall --claude --opencode`. Your notes are
 kept. To connect by hand instead of through setup:
 
 - **Claude Code**: `garuna init --claude` merges hooks into
   `~/.claude/settings.json` and keeps a backup. The repo also ships a plugin
-  (`/plugin marketplace add <repo>`, `/plugin install zure-garuna@zure-garuna`), which
+  (`/plugin marketplace add cmartineztdl/zure-garuna`, `/plugin install zure-garuna@zure-garuna`), which
   adds a skill for "remember that…" requests.
 - **OpenCode** (V2): `garuna init --opencode` writes
-  `~/.config/opencode/plugins/garuna.ts`.
+  `~/.config/opencode/plugins/zure-garuna.ts`.
 
 ## Use
 
@@ -87,7 +83,7 @@ garuna tui                 # the same review in the terminal
 garuna inbox               # lessons waiting for approval
 garuna approve <id>        # ids can be shortened to their last characters
 garuna search "testing"    # semantic search
-garuna preview "run the tests"   # what would be injected for this prompt, here
+garuna preview "run the tests with jest"  # what would be injected for this prompt, here
 garuna add "Answer in Spanish." --tags always
 garuna add "Use bun test, not jest." --scope project
 ```

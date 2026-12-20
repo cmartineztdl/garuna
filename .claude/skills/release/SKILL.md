@@ -17,7 +17,7 @@ All packages share **one version** (lockstep), and the plugin's `plugin.json`
 `version` and the marketplace entry must match it.
 `bun scripts/check-versions.ts` fails when they drift, and CI runs it.
 
-Not yet on npm. Only `dist/npm` is published; the workspace packages stay
+Only `dist/npm` is published; the workspace packages stay
 private sources. Before publishing, test the tarball as a user would, on a
 PATH without Bun and with sandboxed config dirs:
 
@@ -84,6 +84,23 @@ Smoke checklist:
    laptop.
 4. **Ask the user before** publishing to npm, pushing tags, or creating a GitHub
    release. These are public and outward-facing.
+
+### Manual publish (when CI is unavailable)
+
+The user runs this from their laptop (no provenance, since that needs CI):
+
+```sh
+git status                      # clean, on main, release commit in place
+bun install && bun run test && bun run typecheck && bun scripts/check-versions.ts
+bun scripts/build-npm.ts
+(cd dist/npm && npm pack --dry-run)   # only bin/, dist/, garuna.svg, README.md, LICENSE, package.json
+npm login                       # once; `npm whoami` to check
+(cd dist/npm && npm publish --access public)   # asks for the 2FA code
+npm view zure-garuna version
+git tag v0.1.0 && git push origin main --tags
+```
+
+Then smoke-test from the registry: `npx zure-garuna@latest --version`.
 
 ## Never ship
 

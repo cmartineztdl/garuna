@@ -117,7 +117,7 @@ export async function runSetup(opts: SetupOptions, io: SetupIO): Promise<boolean
     return false;
   }
   out("Done. Work as usual: Zure Garuna learns from your corrections after each session.");
-  out('Try it now:  garuna add "Use bun test, not jest." --scope project   then   garuna preview "run the tests"');
+  out('Try it now:  garuna add "Use bun test, not jest." --scope project   then   garuna preview "run the tests with jest"');
   out("Look in:     garuna inbox · garuna ui · garuna stats");
   return true;
 }
