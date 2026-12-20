@@ -1,0 +1,9 @@
+{
+  "name": "@garuna/web",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/server.ts",
+  "dependencies": { "@garuna/core": "workspace:*" },
+  "scripts": { "test": "bun test", "typecheck": "tsc --noEmit" }
+}

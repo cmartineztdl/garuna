@@ -1,0 +1,122 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { Garuna, type Turn } from "@garuna/core";
+import { Plugin } from "@opencode/plugin";
+
+export const AGENT = "opencode";
+const LEARN_DEBOUNCE_MS = 2 * 60_000;
+
+/** Minimal shape of OpenCode V2 session messages we read (see @opencode/schema session-message). */
+type AnyMessage = { type?: string; text?: string; content?: Array<{ type?: string; text?: string }> };
+
+/** OpenCode messages → turns: user text and assistant text parts only. */
+export function toTurns(messages: readonly AnyMessage[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const m of messages) {
+    let role: Turn["role"] | null = null;
+    let text = "";
+    if (m.type === "user" && typeof m.text === "string") {
+      role = "user";
+      text = m.text;
+    } else if (m.type === "assistant" && Array.isArray(m.content)) {
+      role = "assistant";
+      text = m.content.filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n");
+    }
+    text = text.replace(/<garuna-memory>[\s\S]*?<\/garuna-memory>/g, "").trim();
+    if (!role || !text) continue;
+    const prev = turns.at(-1);
+    if (prev?.role === role) prev.text += `\n${text}`;
+    else turns.push({ role, text });
+  }
+  return turns;
+}
+
+/** Per-session cache of the memory block computed at prompt time, pushed on every model step. */
+export class InjectionCache {
+  private blocks = new Map<string, string>();
+  set(session: string, block: string) {
+    if (this.blocks.size > 500) this.blocks.delete(this.blocks.keys().next().value!);
+    this.blocks.set(session, block);
+  }
+  get(session: string) {
+    return this.blocks.get(session) ?? "";
+  }
+}
+
+function logError(g: Garuna | null, err: unknown) {
+  try {
+    const dir = join(g?.config.storePath ?? "/tmp", "logs");
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, "garuna.log"), `${new Date().toISOString()} opencode ${(err as Error)?.stack ?? err}\n`);
+  } catch {}
+}
+
+export default Plugin.define({
+  id: "garuna",
+  async setup(ctx) {
+    if (process.env.GARUNA_SKIP === "1") return;
+    let g: Garuna | null = null;
+    try {
+      g = Garuna.open();
+    } catch (err) {
+      logError(null, err);
+      return;
+    }
+    const garuna = g;
+    const cwd = ctx.location.directory;
+    const cache = new InjectionCache();
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const registrations: { dispose: () => Promise<void> }[] = [];
+
+    // 1. Retrieve once per prompt. Never edit event.prompt: edits persist into history.
+    registrations.push(
+      await ctx.session.hook("prompt", async (event) => {
+        try {
+          const text = event.prompt.text;
+          cache.set(event.sessionID, text.trim() ? await garuna.inject({ prompt: text, cwd, agent: AGENT, session: event.sessionID }) : "");
+        } catch (err) {
+          logError(garuna, err);
+        }
+      }),
+    );
+
+    // 2. Push the cached block into the system parts of every model request (not persisted).
+    registrations.push(
+      await ctx.session.hook("context", (event) => {
+        const block = cache.get(event.sessionID);
+        if (block) event.system.push({ type: "text", text: block });
+      }),
+    );
+
+    // 3. Learn when a session has been idle for a while (debounced per session).
+    const learn = async (sessionID: string) => {
+      try {
+        const messages: readonly AnyMessage[] = await ctx.session.context({ sessionID: sessionID as never });
+        await garuna.learnSession({ turns: toTurns(messages), cwd, agent: AGENT, session: sessionID });
+      } catch (err) {
+        logError(garuna, err);
+      }
+    };
+    registrations.push(
+      await ctx.session.hook("experimental.idle", (event) => {
+        clearTimeout(timers.get(event.sessionID));
+        timers.set(
+          event.sessionID,
+          setTimeout(() => {
+            timers.delete(event.sessionID);
+            void learn(event.sessionID);
+          }, LEARN_DEBOUNCE_MS),
+        );
+      }),
+    );
+
+    return async () => {
+      // Flush pending learning on shutdown, then release resources.
+      const pending = [...timers.keys()];
+      for (const t of timers.values()) clearTimeout(t);
+      await Promise.allSettled(pending.map(learn));
+      await Promise.allSettled(registrations.map((r) => r.dispose()));
+      garuna.close();
+    };
+  },
+});

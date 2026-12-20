@@ -1,0 +1,136 @@
+import { existsSync, readFileSync } from "node:fs";
+import { ensureToken, Garuna, type Status, STATUSES, type StoredNote } from "@garuna/core";
+
+const HTML_PATH = new URL("./dashboard.html", import.meta.url);
+
+export interface ServeOptions {
+  port?: number;
+  quiet?: boolean;
+}
+
+const json = (data: unknown, status = 200) => Response.json(data, { status });
+const err = (status: number, message: string) => json({ error: message }, status);
+
+function view(n: StoredNote) {
+  const { path: _p, mtimeMs: _m, hash: _h, ...rest } = n;
+  return rest;
+}
+
+function readEvents(path: string, limit: number): unknown[] {
+  if (!existsSync(path)) return [];
+  const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+  return lines
+    .slice(-limit)
+    .reverse()
+    .flatMap((l) => {
+      try {
+        return [JSON.parse(l)];
+      } catch {
+        return [];
+      }
+    });
+}
+
+/** Builds the request handler (exported for tests). */
+export function createHandler(g: Garuna, token: string, port: number) {
+  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const html = () => readFileSync(HTML_PATH, "utf8").replace("__GARUNA_TOKEN__", token);
+
+  return async (req: Request): Promise<Response> => {
+    const url = new URL(req.url);
+    // DNS-rebinding guard: only answer to our own loopback host names.
+    if (!allowedHosts.has(req.headers.get("host") ?? "")) return err(403, "bad host");
+    if (url.pathname === "/api/health") return json({ ok: true, store: g.config.storePath });
+    if (url.pathname === "/" && req.method === "GET")
+      return new Response(html(), {
+        headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'self' 'unsafe-inline'; connect-src 'self'", "x-frame-options": "DENY" },
+      });
+    if (!url.pathname.startsWith("/api/")) return err(404, "not found");
+    if (req.headers.get("x-garuna-token") !== token) return err(401, "missing or bad token");
+
+    try {
+      const body = req.method === "GET" ? {} : ((await req.json().catch(() => ({}))) as Record<string, any>);
+      const m = /^\/api\/notes\/([0-9A-Za-z_-]+)(?:\/(approve|reject))?$/.exec(url.pathname);
+
+      if (url.pathname === "/api/inject" && req.method === "POST") {
+        if (typeof body.prompt !== "string" || typeof body.cwd !== "string") return err(400, "prompt and cwd required");
+        return json({ block: await g.inject({ prompt: body.prompt, cwd: body.cwd, agent: String(body.agent ?? "unknown"), session: body.session }) });
+      }
+      if (url.pathname === "/api/notes" && req.method === "GET") {
+        const status = url.searchParams.get("status");
+        const notes = g.store.list().notes.filter((n) => !status || n.meta.status === status);
+        return json({ notes: notes.reverse().map(view) });
+      }
+      if (url.pathname === "/api/notes" && req.method === "POST") {
+        if (typeof body.body !== "string" || !body.body.trim()) return err(400, "body required");
+        const n = g.store.create({ body: body.body.trim(), scope: String(body.scope ?? "global"), tags: Array.isArray(body.tags) ? body.tags.map(String) : [], source: { agent: "dashboard", date: new Date().toISOString().slice(0, 10) } });
+        return json(view(n), 201);
+      }
+      if (m && m[2] && req.method === "POST") {
+        const n = m[2] === "approve" ? await g.approve(m[1]!) : await g.reject(m[1]!);
+        return json(view(n));
+      }
+      if (m && req.method === "GET") {
+        const n = g.store.get(m[1]!);
+        return n ? json(view(n)) : err(404, "not found");
+      }
+      if (m && req.method === "PATCH") {
+        if (!g.store.get(m[1]!)) return err(404, "not found");
+        if (body.status !== undefined && !STATUSES.includes(body.status)) return err(400, "bad status");
+        g.store.update(m[1]!, (n) => {
+          if (typeof body.body === "string" && body.body.trim()) n.body = body.body.trim();
+          if (typeof body.scope === "string") n.meta.scope = body.scope;
+          if (Array.isArray(body.tags)) n.meta.tags = body.tags.map(String);
+        });
+        if (body.status) g.store.setStatus(m[1]!, body.status as Status, { via: "dashboard" });
+        else g.store.log({ type: "edited", id: m[1]!, via: "dashboard" });
+        return json(view(g.store.get(m[1]!)!));
+      }
+      if (url.pathname === "/api/search" && req.method === "POST") {
+        if (typeof body.query !== "string") return err(400, "query required");
+        const hits = await g.search(body.query, { statuses: ["active", "inbox"], limit: 20 });
+        return json({ hits: hits.map((h) => ({ id: h.note.id, score: h.score })) });
+      }
+      if (url.pathname === "/api/events" && req.method === "GET") {
+        return json({ events: readEvents(g.store.eventsPath, Math.min(Number(url.searchParams.get("limit") ?? 200), 2000)) });
+      }
+      if (url.pathname === "/api/stats" && req.method === "GET") {
+        const { notes, errors } = g.store.list();
+        const byStatus = Object.fromEntries(STATUSES.map((s) => [s, notes.filter((n) => n.meta.status === s).length]));
+        const scopes = [...new Set(notes.map((n) => n.meta.scope))].sort();
+        return json({ byStatus, scopes, errors, storePath: g.config.storePath, embedding: g.embedder.modelId });
+      }
+      return err(404, "not found");
+    } catch (e) {
+      return err(500, (e as Error).message);
+    }
+  };
+}
+
+/** Starts the server. Resolves to null if another garuna server already owns the port. */
+export async function serve(opts: ServeOptions = {}): Promise<{ url: string; stop: () => void } | null> {
+  const g = Garuna.open();
+  const port = opts.port ?? g.config.server.port;
+  const token = ensureToken(g.config);
+  let server: ReturnType<typeof Bun.serve>;
+  try {
+    server = Bun.serve({ hostname: "127.0.0.1", port, fetch: createHandler(g, token, port) });
+  } catch (e) {
+    if ((e as { code?: string }).code === "EADDRINUSE") {
+      g.close();
+      return null;
+    }
+    throw e;
+  }
+  // Warm the embedding model so the first hook call is fast.
+  g.embedder.embed(["warmup"], "query").catch(() => {});
+  const url = `http://127.0.0.1:${port}/`;
+  if (!opts.quiet) console.log(`garuna dashboard → ${url}`);
+  return {
+    url,
+    stop: () => {
+      server.stop();
+      g.close();
+    },
+  };
+}

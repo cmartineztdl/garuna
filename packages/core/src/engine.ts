@@ -51,6 +51,19 @@ export class Garuna {
     return learn(input, { store: this.store, index: this.index, embedder: this.embedder, llm: this.llm }, this.config.learn, this.config.privacy);
   }
 
+  /**
+   * Learns only from turns not seen before in this session (sessions can be resumed),
+   * keeping the two previous turns as context.
+   */
+  async learnSession(input: LearnInput & { session: string }): Promise<LearnResult> {
+    const key = `cursor-${input.agent}-${input.session}`;
+    const prev = this.store.getState<{ turns: number }>(key)?.turns ?? 0;
+    if (input.turns.length <= prev) return { skipped: "no new turns", lessons: [] };
+    const res = await this.learn({ ...input, turns: input.turns.slice(Math.max(0, prev - 2)) });
+    this.store.setState(key, { turns: input.turns.length });
+    return res;
+  }
+
   /** inbox → active, applying any supersede the note proposed. */
   async approve(id: string): Promise<StoredNote> {
     const note = this.store.get(id);

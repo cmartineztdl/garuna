@@ -1,0 +1,77 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ConfigSchema, Garuna } from "@garuna/core";
+import { FakeEmbedder, tempDir } from "../../core/src/testing";
+import { handleHook } from "./hooks";
+import { updateSettingsFile, withGaruna, withoutGaruna } from "./settings";
+
+describe("settings merge", () => {
+  const user = {
+    model: "opus",
+    hooks: {
+      UserPromptSubmit: [{ hooks: [{ type: "command", command: "my-own-hook.sh" }] }],
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "guard.sh" }] }],
+    },
+  };
+
+  test("adds garuna hooks without touching user hooks, idempotently", () => {
+    const once = withGaruna(user);
+    const twice = withGaruna(once);
+    expect(twice).toEqual(once);
+    expect(once.hooks!.UserPromptSubmit).toHaveLength(2);
+    expect(once.hooks!.UserPromptSubmit![0]!.hooks[0]!.command).toBe("my-own-hook.sh");
+    expect(once.hooks!.PreToolUse).toEqual(user.hooks.PreToolUse);
+    expect(once.model).toBe("opus");
+  });
+
+  test("uninstall restores the original", () => {
+    expect(withoutGaruna(withGaruna(user))).toEqual(user);
+    expect(withoutGaruna(withGaruna({}))).toEqual({});
+  });
+
+  test("file update is atomic and keeps a backup", () => {
+    const p = join(tempDir(), "settings.json");
+    updateSettingsFile(p, (s) => withGaruna(s));
+    const { backup } = updateSettingsFile(p, (s) => withoutGaruna(s));
+    expect(JSON.parse(readFileSync(p, "utf8"))).toEqual({});
+    expect(JSON.parse(readFileSync(backup!, "utf8")).hooks.SessionEnd).toHaveLength(1);
+  });
+});
+
+describe("hooks", () => {
+  afterEach(() => {
+    delete process.env.GARUNA_SKIP;
+  });
+
+  const config = ConfigSchema.parse({ storePath: tempDir(), retrieval: { minScore: 0.3 } });
+  const g = Garuna.open({ config, embedder: new FakeEmbedder(), llm: null });
+  g.store.create({ body: "Use bun test for unit tests.", scope: "global" });
+
+  test("user-prompt-submit returns additionalContext JSON", async () => {
+    const out = await handleHook("user-prompt-submit", { prompt: "run unit tests with bun", cwd: tempDir() }, { config, garuna: () => g });
+    const parsed = JSON.parse(out);
+    expect(parsed.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+    expect(parsed.hookSpecificOutput.additionalContext).toContain("Use bun test");
+  });
+
+  test("no hits → empty output", async () => {
+    expect(await handleHook("user-prompt-submit", { prompt: "zzz qqq", cwd: tempDir() }, { config, garuna: () => g })).toBe("");
+  });
+
+  test("GARUNA_SKIP short-circuits (recursion guard)", async () => {
+    process.env.GARUNA_SKIP = "1";
+    expect(await handleHook("user-prompt-submit", { prompt: "run unit tests with bun" }, { config, garuna: () => g })).toBe("");
+  });
+
+  test("errors never escape", async () => {
+    const out = await handleHook("user-prompt-submit", { prompt: "x" }, {
+      config,
+      garuna: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(out).toBe("");
+    expect(readFileSync(join(config.storePath, "logs", "garuna.log"), "utf8")).toContain("boom");
+  });
+});

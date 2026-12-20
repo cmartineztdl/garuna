@@ -107,7 +107,7 @@ export function detectContext(cwd: string): ProjectContext {
     langs.add(lang);
     for (const s of st?.(root) ?? []) stacks.add(s);
   }
-  if (langs.has("typescript") && !existsSync(join(root, "tsconfig.json"))) {
+  if (langs.has("typescript") && !existsSync(join(root, "tsconfig.json")) && !fileHas(join(root, "package.json"), /"(typescript|@types\/bun|@types\/node)"/)) {
     langs.delete("typescript");
     langs.add("javascript");
   }

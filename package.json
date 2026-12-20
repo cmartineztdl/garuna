@@ -11,5 +11,9 @@
   "scripts": {
     "test": "bun run --filter '*' test",
     "typecheck": "bun run --filter '*' typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "@types/bun": "^1.5.0"
   }
 }

@@ -1,0 +1,14 @@
+{
+  "description": "garuna: per-prompt memory injection and session-end learning. Requires the `garuna` CLI on PATH; does nothing without it.",
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "command -v garuna >/dev/null 2>&1 && garuna hook claude session-start || true", "timeout": 5 } ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "command -v garuna >/dev/null 2>&1 && garuna hook claude user-prompt-submit || true", "timeout": 15 } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "command -v garuna >/dev/null 2>&1 && garuna hook claude session-end || true", "timeout": 2 } ] }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "garuna",
+  "version": "0.1.0",
+  "description": "Shared, inspectable memory for coding agents (Claude Code, OpenCode).",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "garuna": "src/index.ts" },
+  "dependencies": {
+    "@garuna/core": "workspace:*",
+    "@garuna/adapter-claude": "workspace:*",
+    "@garuna/opencode": "workspace:*",
+    "@garuna/web": "workspace:*",
+    "@garuna/tui": "workspace:*"
+  },
+  "engines": { "bun": ">=1.3" },
+  "scripts": { "test": "bun test", "typecheck": "tsc --noEmit" }
+}

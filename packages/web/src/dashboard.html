@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>garuna</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
+    --accent: #2f5d50; --accent-soft: #e3eeea; --warn: #8a5a00; --warn-soft: #fbf0d9;
+    --danger: #9b2c2c; --danger-soft: #f8e1e1; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --panel: #1e1e1c; --text: #ececea; --muted: #9a9a94; --line: #2f2f2c;
+      --accent: #8cc7b3; --accent-soft: #23332e; --warn: #e3b55c; --warn-soft: #3a3020; --danger: #ef9a9a; --danger-soft: #3b2424; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .02em; }
+  header .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layout { display: grid; grid-template-columns: 200px 1fr; min-height: calc(100vh - 57px); }
+  nav { border-right: 1px solid var(--line); padding: 12px 8px; }
+  nav button { display: flex; justify-content: space-between; width: 100%; padding: 8px 12px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+  nav button:hover { background: var(--line); }
+  nav button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  nav .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+  main { padding: 20px 24px; max-width: 920px; }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 16px; }
+  input[type=search], input[type=text], textarea, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  input[type=search] { flex: 1; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; }
+  .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+  .btn.danger { color: var(--danger); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 10px; }
+  .card .body { font-size: 15px; white-space: pre-wrap; }
+  .card .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+  .card .actions { margin-left: auto; display: flex; gap: 6px; }
+  .pill { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .pill.inbox { background: var(--warn-soft); color: var(--warn); }
+  .pill.rejected, .pill.superseded { background: var(--danger-soft); color: var(--danger); }
+  .tag { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  .score { font-family: var(--mono); }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  .event { display: grid; grid-template-columns: 150px 110px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .event time { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .event .type { font-weight: 600; }
+  .event ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+  .add { display: none; margin-bottom: 16px; }
+  .add.open { display: block; }
+  .add .row { display: flex; gap: 8px; margin-top: 8px; }
+  .error { color: var(--danger); margin-bottom: 12px; }
+  @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } nav { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } nav button { width: auto; gap: 8px; } .event { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>garuna</h1>
+  <span class="meta" id="meta"></span>
+</header>
+<div class="layout">
+  <nav id="nav"></nav>
+  <main>
+    <div id="error" class="error" hidden></div>
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Search memory by meaning…" aria-label="Search memory">
+      <button class="btn" id="addToggle">Add rule</button>
+    </div>
+    <form class="add" id="addForm">
+      <textarea id="addBody" placeholder="One imperative, self-contained rule…" required></textarea>
+      <div class="row">
+        <input type="text" id="addScope" value="global" aria-label="Scope" title="global | project:owner/repo | lang:x | stack:x">
+        <input type="text" id="addTags" placeholder="tags, comma separated" aria-label="Tags">
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+    <div id="list"></div>
+  </main>
+</div>
+<script>
+const TOKEN = "__GARUNA_TOKEN__";
+const TABS = [
+  ["inbox", "Inbox"], ["active", "Active"], ["superseded", "Superseded"], ["rejected", "Rejected"], ["activity", "Activity"],
+];
+let state = { tab: "inbox", notes: [], stats: null, hits: null };
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "content-type": "application/json", "x-garuna-token": TOKEN } });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+
+function showError(e) {
+  const box = document.getElementById("error");
+  box.textContent = e ? String(e.message || e) : "";
+  box.hidden = !e;
+}
+
+async function refresh() {
+  try {
+    const [stats, notes] = await Promise.all([api("/api/stats"), api("/api/notes")]);
+    state.stats = stats; state.notes = notes.notes;
+    document.getElementById("meta").textContent = `${stats.storePath} · ${stats.embedding}` + (stats.errors.length ? ` · ${stats.errors.length} unreadable note(s)` : "");
+    showError(null);
+    render();
+  } catch (e) { showError(e); }
+}
+
+function renderNav() {
+  const nav = document.getElementById("nav");
+  nav.replaceChildren(...TABS.map(([id, label]) =>
+    h("button", { "aria-current": state.tab === id ? "true" : "false", onclick: () => { state.tab = id; state.hits = null; document.getElementById("q").value = ""; render(); } },
+      label, id !== "activity" ? h("span", { class: "count" }, state.stats?.byStatus[id] ?? 0) : null)));
+}
+
+function noteCard(n, score) {
+  const body = h("div", { class: "body" }, n.body);
+  const actions = h("div", { class: "actions" });
+  const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
+  const edit = () => {
+    const ta = h("textarea", {}, n.body);
+    body.replaceWith(ta); ta.focus();
+    actions.replaceChildren(
+      act("Save", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ body: ta.value }) }), "primary"),
+      h("button", { class: "btn", onclick: render }, "Cancel"));
+  };
+  const s = n.meta.status;
+  if (s === "inbox") actions.append(act("Approve", () => api(`/api/notes/${n.meta.id}/approve`, { method: "POST" }), "primary"), act("Reject", () => api(`/api/notes/${n.meta.id}/reject`, { method: "POST" }), "danger"));
+  if (s === "active") actions.append(h("button", { class: "btn", onclick: edit }, "Edit"), act("Forget", () => api(`/api/notes/${n.meta.id}/reject`, { method: "POST" }), "danger"));
+  if (s === "rejected" || s === "superseded") actions.append(act("Restore", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) })));
+  const src = n.meta.source || {};
+  return h("div", { class: "card" }, body,
+    h("div", { class: "row" },
+      h("span", { class: "pill " + s }, n.meta.scope),
+      s !== "active" ? h("span", { class: "pill " + s }, s) : null,
+      ...(n.meta.tags || []).map((t) => h("span", { class: "tag" }, t)),
+      h("span", { title: "extractor confidence" }, `conf ${Number(n.meta.confidence).toFixed(2)}`),
+      h("span", {}, [src.agent, src.project, src.date].filter(Boolean).join(" · ")),
+      n.meta.superseded_by ? h("span", {}, `replaced by ${n.meta.superseded_by.slice(-6)}`) : null,
+      score != null ? h("span", { class: "score" }, `match ${score.toFixed(3)}`) : null,
+      h("span", { title: n.meta.id, class: "score" }, n.meta.id.slice(-6)),
+      actions));
+}
+
+function renderActivity(list) {
+  const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
+  api("/api/events?limit=300").then(({ events }) => {
+    if (!events.length) return list.replaceChildren(h("div", { class: "empty" }, "No activity yet."));
+    list.replaceChildren(...events.map((e) => {
+      let detail = "";
+      if (e.type === "injected") {
+        detail = h("div", {}, `${e.agent}${e.hits.length ? ` — ${e.hits.length} memor${e.hits.length === 1 ? "y" : "ies"}` : " — nothing relevant"}`,
+          e.hits.length ? h("ul", {}, e.hits.map((hit) => h("li", {}, `${hit.score.toFixed(3)} · ${byId[hit.id]?.body ?? hit.id}`))) : null);
+      } else if (e.type === "learned") detail = `${e.agent} via ${e.extractor}: ${e.created} new, ${e.duplicates} duplicate`;
+      else detail = [e.id && (byId[e.id]?.body ?? e.id), e.status, e.by && `→ ${byId[e.by]?.body ?? e.by}`, e.via].filter(Boolean).join(" · ");
+      return h("div", { class: "event" }, h("time", {}, new Date(e.ts).toLocaleString()), h("span", { class: "type" }, e.type), h("div", {}, detail));
+    }));
+  }).catch(showError);
+}
+
+function render() {
+  renderNav();
+  const list = document.getElementById("list");
+  if (state.tab === "activity" && !state.hits) return renderActivity(list);
+  let items;
+  if (state.hits) {
+    const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
+    items = state.hits.filter((x) => byId[x.id]).map((x) => noteCard(byId[x.id], x.score));
+  } else {
+    items = state.notes.filter((n) => n.meta.status === state.tab).map((n) => noteCard(n));
+  }
+  const emptyText = state.hits ? "No matching memories." : state.tab === "inbox" ? "Inbox is empty. New low-confidence lessons land here for review." : "Nothing here yet.";
+  list.replaceChildren(...(items.length ? items : [h("div", { class: "empty" }, emptyText)]));
+}
+
+let searchTimer;
+document.getElementById("q").addEventListener("input", (ev) => {
+  clearTimeout(searchTimer);
+  const q = ev.target.value.trim();
+  searchTimer = setTimeout(async () => {
+    if (!q) { state.hits = null; return render(); }
+    try { state.hits = (await api("/api/search", { method: "POST", body: JSON.stringify({ query: q }) })).hits; render(); } catch (e) { showError(e); }
+  }, 250);
+});
+document.getElementById("addToggle").addEventListener("click", () => {
+  const f = document.getElementById("addForm"); f.classList.toggle("open");
+  if (f.classList.contains("open")) document.getElementById("addBody").focus();
+});
+document.getElementById("addForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/notes", { method: "POST", body: JSON.stringify({
+      body: document.getElementById("addBody").value,
+      scope: document.getElementById("addScope").value.trim() || "global",
+      tags: document.getElementById("addTags").value.split(",").map((t) => t.trim()).filter(Boolean),
+    }) });
+    ev.target.reset(); ev.target.classList.remove("open"); state.tab = "active"; await refresh();
+  } catch (e) { showError(e); }
+});
+refresh();
+setInterval(() => { if (!document.hidden && !document.activeElement?.matches("textarea, input")) refresh(); }, 10000);
+</script>
+</body>
+</html>

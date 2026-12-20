@@ -1,0 +1,8 @@
+{
+  "name": "garuna",
+  "version": "0.1.0",
+  "description": "Shared, inspectable memory for coding agents: injects relevant lessons per prompt and learns from your corrections.",
+  "author": { "name": "Carlos Martinez Gonzalez" },
+  "license": "MIT",
+  "keywords": ["memory", "hooks", "learning"]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@garuna/tui",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/tui.ts",
+  "dependencies": { "@garuna/core": "workspace:*" },
+  "scripts": { "test": "bun test", "typecheck": "tsc --noEmit" }
+}

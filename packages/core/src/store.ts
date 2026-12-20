@@ -25,6 +25,8 @@ export interface NewNote {
   supersedes?: string[];
 }
 
+const safeKey = (k: string) => k.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 200);
+
 /** Markdown notes on disk are the source of truth. */
 export class Store {
   readonly notesDir: string;
@@ -117,6 +119,20 @@ export class Store {
     this.update(newId, (n) => {
       n.meta.supersedes = [...new Set([...n.meta.supersedes, ...oldIds])];
     });
+  }
+
+  /** Small per-key state (e.g. how many turns of a session were already learned from). */
+  getState<T>(key: string): T | null {
+    try {
+      return JSON.parse(readFileSync(join(this.root, "state", `${safeKey(key)}.json`), "utf8")) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  setState(key: string, value: unknown): void {
+    mkdirSync(join(this.root, "state"), { recursive: true });
+    writeFileSync(join(this.root, "state", `${safeKey(key)}.json`), JSON.stringify(value));
   }
 
   log(event: StoreEvent): void {
