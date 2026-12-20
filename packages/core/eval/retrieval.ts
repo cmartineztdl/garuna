@@ -2,7 +2,7 @@
 // sweeping the threshold around the configured default. Reports precision/recall/noise,
 // per-category results on the extended suite, and latency.
 //
-// Run: bun run eval:retrieval [--suite base|extended|both|actions|all] [--model <id>] [--record]
+// Run: bun run eval:retrieval [--suite base|extended|both|actions|all] [--lex-short <words>] [--model <id>] [--record]
 //        [--scoring pool|calibrated] [--no-examples] [--no-followup]
 import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +22,7 @@ const useFollowup = !flag("--no-followup");
 // Every case without its own previous prompt gets an unrelated one (another case's prompt), to
 // measure the harm of reading short topical prompts together with the wrong context.
 const unrelatedPrev = flag("--unrelated-prev");
+const lexShort = arg("--lex-short") ? Number(arg("--lex-short")) : DEFAULT_RETRIEVAL.lexShort;
 const followupMaxWords = arg("--followup-words") ? Number(arg("--followup-words")) : DEFAULT_RETRIEVAL.followupMaxWords;
 const embedder = new LocalEmbedder(model);
 
@@ -54,7 +55,7 @@ const log = (s = "") => {
 const date = new Date().toISOString().slice(0, 10);
 log(`\n## Retrieval — ${date} — ${model}`);
 log("");
-log(`Scoring: ${scoring}; examples: ${useExamples && Object.keys(examples).length ? "on" : "off"}; follow-up context: ${useFollowup ? `on (≤ ${followupMaxWords} content words)` : "off"}${unrelatedPrev ? "; every other prompt preceded by an unrelated one" : ""}.`);
+log(`Scoring: ${scoring}; word bonus fades past ${lexShort || "∞"} content words; examples: ${useExamples && Object.keys(examples).length ? "on" : "off"}; follow-up context: ${useFollowup ? `on (≤ ${followupMaxWords} content words)` : "off"}${unrelatedPrev ? "; every other prompt preceded by an unrelated one" : ""}.`);
 
 for (const name of (suiteArg === "both" ? ["base", "extended"] : suiteArg === "all" ? ["base", "extended", "actions"] : [suiteArg]) as (keyof typeof suites)[]) {
   const { notes, cases } = suites[name];
@@ -93,7 +94,7 @@ for (const name of (suiteArg === "both" ? ["base", "extended"] : suiteArg === "a
     const misses: string[] = [], extras: string[] = [];
     for (const c of cases) {
       t = performance.now();
-      const got = (await retrieve(c.prompt, ["global"], { index, embedder }, { ...DEFAULT_RETRIEVAL, scoring, followupMaxWords, ...suiteOpts, [thresholdKey]: th }, useFollowup ? { prev: c.prev ?? (unrelatedPrev ? cases[(cases.indexOf(c) + 7) % cases.length]!.prompt : undefined) } : {})).map((r) => keyOf.get(r.id)!);
+      const got = (await retrieve(c.prompt, ["global"], { index, embedder }, { ...DEFAULT_RETRIEVAL, scoring, followupMaxWords, lexShort, ...suiteOpts, [thresholdKey]: th }, useFollowup ? { prev: c.prev ?? (unrelatedPrev ? cases[(cases.indexOf(c) + 7) % cases.length]!.prompt : undefined) } : {})).map((r) => keyOf.get(r.id)!);
       lat.push(performance.now() - t);
       const ok = new Set([...c.expect, ...(c.ok ?? [])]);
       const ctp = got.filter((k) => c.expect.includes(k)).length;
@@ -135,7 +136,7 @@ for (const name of (suiteArg === "both" ? ["base", "extended"] : suiteArg === "a
     log("");
     log("| category | prompts | precision | recall | noisy negatives |");
     log("|---|---|---|---|---|");
-    for (const [k, v] of [...cur.cats].sort()) log(`| ${k} | ${v.n} | ${(v.tp / Math.max(1, v.tp + v.fp)).toFixed(2)} | ${v.tp + v.fn ? (v.tp / (v.tp + v.fn)).toFixed(2) : "–"} | ${k === "negative" ? `${v.noisy}/${v.n}` : "–"} |`);
+    for (const [k, v] of [...cur.cats].sort()) log(`| ${k} | ${v.n} | ${(v.tp / Math.max(1, v.tp + v.fp)).toFixed(2)} | ${v.tp + v.fn ? (v.tp / (v.tp + v.fn)).toFixed(2) : "–"} | ${v.tp + v.fn ? "–" : `${v.noisy}/${v.n}`} |`);
   }
   log("");
   log("Missed at default:");
