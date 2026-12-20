@@ -9,7 +9,15 @@ const c = {
   green: (s: string) => `${ESC}32m${s}${ESC}39m`,
   yellow: (s: string) => `${ESC}33m${s}${ESC}39m`,
   red: (s: string) => `${ESC}31m${s}${ESC}39m`,
+  // The icon's materials, in 256 colours: grey stone, oak, moss.
+  stone: (s: string) => `${ESC}38;5;245m${s}${ESC}39m`,
+  wood: (s: string) => `${ESC}38;5;137m${s}${ESC}39m`,
+  moss: (s: string) => `${ESC}38;5;107m${s}${ESC}39m`,
+  onWood: (s: string) => `${ESC}48;5;137m${ESC}38;5;232m${s}${ESC}39m${ESC}49m`,
 };
+
+/** The mark in two characters: a stone hemisphere and a wooden one. */
+export const MARK = c.stone("◖") + c.wood("◗");
 
 /** Strips control characters so note text can never inject terminal escapes. */
 const clean = (s: string) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replace(/\s+/g, " ");
@@ -37,10 +45,10 @@ export interface TuiState {
 /** Pure render: state + notes → screen text (tested without a terminal). */
 export function renderScreen(state: TuiState, notes: StoredNote[], cols: number, rows: number): string {
   const tabs = TABS.map((t, i) => {
-    const label = ` ${t} (${notes.filter((n) => n.meta.status === t).length}) `;
-    return i === state.tab ? c.inv(label) : c.dim(label);
+    const label = ` ${t[0]!.toUpperCase()}${t.slice(1)} (${notes.filter((n) => n.meta.status === t).length}) `;
+    return i === state.tab ? c.onWood(label) : c.stone(label);
   }).join(" ");
-  const lines = [c.bold(" garuna ") + " " + tabs, ""];
+  const lines = [` ${MARK} ${c.bold("Garuna")}  ${tabs}`, ""];
   const items = notes.filter((n) => n.meta.status === TABS[state.tab]);
   const width = Math.max(20, cols - 4);
 
@@ -59,7 +67,7 @@ export function renderScreen(state: TuiState, notes: StoredNote[], cols: number,
       ["superseded by", n.meta.superseded_by ?? ""],
       ["file", n.path],
     ])
-      if (v) lines.push(`  ${c.dim(String(k).padEnd(14))}${clean(String(v))}`);
+      if (v) lines.push(`  ${c.stone(String(k).padEnd(14))}${clean(String(v))}`);
   } else if (items.length === 0) {
     lines.push(c.dim("  Nothing here."));
   } else {
@@ -69,15 +77,14 @@ export function renderScreen(state: TuiState, notes: StoredNote[], cols: number,
       const idx = start + i;
       const scope = n.meta.scope.padEnd(18).slice(0, 18);
       const text = clean(n.body).slice(0, Math.max(10, width - 24));
-      const row = `${idx === state.cursor ? "›" : " "} ${scope} ${text}`;
-      lines.push(idx === state.cursor ? c.inv(row) : row);
+      lines.push(idx === state.cursor ? c.inv(`› ${scope} ${text}`) : `  ${c.stone(scope)} ${text}`);
     });
   }
   while (lines.length < rows - 2) lines.push("");
   const keys = state.detail
     ? "esc back · a approve · r reject · u restore · q quit"
     : "←/→ tab · ↑/↓ move · enter details · a approve · r reject · u restore · q quit";
-  lines.push(state.message ? c.yellow(" " + clean(state.message)) : "", c.dim(" " + keys));
+  lines.push(state.message ? c.wood(" " + clean(state.message)) : "", c.dim(" " + keys));
   return lines.slice(0, rows).join("\n");
 }
 

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { computeStats, ensureToken, Garuna, type Status, STATUSES, type StoredNote } from "@garuna/core";
 
 const HTML_PATH = new URL("./dashboard.html", import.meta.url);
+const ICON_PATH = new URL("./garuna.svg", import.meta.url);
 
 export interface ServeOptions {
   port?: number;
@@ -45,6 +46,8 @@ export function createHandler(g: Garuna, token: string, port: number) {
       return new Response(html(), {
         headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'self' 'unsafe-inline'; connect-src 'self'", "x-frame-options": "DENY" },
       });
+    if (url.pathname === "/icon.svg" && req.method === "GET")
+      return new Response(readFileSync(ICON_PATH), { headers: { "content-type": "image/svg+xml", "cache-control": "max-age=3600" } });
     if (!url.pathname.startsWith("/api/")) return err(404, "not found");
     if (req.headers.get("x-garuna-token") !== token) return err(401, "missing or bad token");
 

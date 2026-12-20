@@ -1,6 +1,13 @@
-# garuna
+<p align="center">
+  <img src="packages/web/src/garuna.svg" width="128" alt="garuna icon: a brain, one half stone, one half wood">
+</p>
 
-Shared, inspectable memory for coding agents.
+<h1 align="center">Garuna</h1>
+
+<p align="center">
+  Shared, inspectable memory for coding agents.<br>
+  <em>Garuna</em> is Basque for “brain”.
+</p>
 
 garuna learns from the corrections you make to **Claude Code** and **OpenCode**,
 stores each lesson as a plain Markdown note that you own, and injects only the
@@ -25,6 +32,14 @@ agent: "bun add lodash — this repo uses bun, never npm."
 - **Private by default.** Embeddings run locally. Secrets are redacted before
   anything reaches the extractor. A per-directory denylist turns garuna off for
   sensitive repos. Your memories never live in this repo.
+
+## The name
+
+*Garuna* means "brain" in Basque (Euskara), a language older than any of its
+neighbours and related to none of them. The icon is a brain made of stone and
+wood, the materials things were kept in before paper: memory you can pick up
+and look at. That is the idea of the project too. What your agents remember is
+a folder of plain Markdown notes that you own, read and edit.
 
 ## Requirements
 

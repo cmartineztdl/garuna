@@ -3,47 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>garuna</title>
+<title>Garuna</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <style>
+  /* Stone, wood and moss: the palette of the icon (a brain of rock and wood). */
   :root {
-    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
-    --accent: #2f5d50; --accent-soft: #e3eeea; --warn: #8a5a00; --warn-soft: #fbf0d9;
-    --danger: #9b2c2c; --danger-soft: #f8e1e1; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --bg: #f3efe6; --panel: #fcfaf5; --text: #2b2621; --muted: #756c60; --line: #ddd5c6; --stone: #8d877c;
+    --accent: #8a5a2b; --accent-soft: #f0e3d1; --moss: #4f6230; --moss-soft: #e4ead6; --warn: #7d5a00; --warn-soft: #f6ecc9;
+    --danger: #9a3b25; --danger-soft: #f6e0d8; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #151514; --panel: #1e1e1c; --text: #ececea; --muted: #9a9a94; --line: #2f2f2c;
-      --accent: #8cc7b3; --accent-soft: #23332e; --warn: #e3b55c; --warn-soft: #3a3020; --danger: #ef9a9a; --danger-soft: #3b2424; }
+    :root { --bg: #191715; --panel: #221f1c; --text: #ebe6dd; --muted: #a0978a; --line: #38322c;
+      --accent: #d9a66c; --accent-soft: #3a2c1d; --moss: #a9bd7e; --moss-soft: #2a3220; --warn: #e0bd62; --warn-soft: #3a3120; --danger: #e8947c; --danger-soft: #3d2620; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; align-items: baseline; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { margin: 0; font-size: 18px; letter-spacing: .02em; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--panel); border-bottom: 3px solid; border-image: linear-gradient(90deg, var(--stone) 0 50%, var(--accent) 50% 100%) 1; }
+  header img { width: 34px; height: 34px; flex: none; }
+  header h1 { margin: 0; font: 600 22px/1 var(--serif); letter-spacing: .04em; }
+  header .gloss { color: var(--muted); font: italic 13px var(--serif); white-space: nowrap; }
+  header .meta { margin-left: auto; }
   header .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .layout { display: grid; grid-template-columns: 200px 1fr; min-height: calc(100vh - 57px); }
+  .layout { display: grid; grid-template-columns: 200px 1fr; min-height: calc(100vh - 61px); }
   nav { border-right: 1px solid var(--line); padding: 12px 8px; }
-  nav button { display: flex; justify-content: space-between; width: 100%; padding: 8px 12px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+  nav button { display: flex; justify-content: space-between; width: 100%; padding: 8px 12px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
   nav button:hover { background: var(--line); }
   nav button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   nav .count { color: var(--muted); font-variant-numeric: tabular-nums; }
   main { padding: 20px 24px; max-width: 920px; }
   .toolbar { display: flex; gap: 8px; margin-bottom: 16px; }
-  input[type=search], input[type=text], textarea, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  input[type=search], input[type=text], textarea, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; }
   input[type=search] { flex: 1; }
   textarea { width: 100%; min-height: 64px; resize: vertical; }
-  .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 4px; padding: 6px 12px; cursor: pointer; }
   .btn:hover { border-color: var(--muted); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
   .btn.danger { color: var(--danger); }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--stone); border-radius: 4px; padding: 14px 16px; margin-bottom: 10px; }
   .card .body { font-size: 15px; white-space: pre-wrap; }
   .card .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
   .card .actions { margin-left: auto; display: flex; gap: 6px; }
-  .pill { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+  .pill { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 3px; background: var(--moss-soft); color: var(--moss); }
   .pill.inbox { background: var(--warn-soft); color: var(--warn); }
   .pill.rejected, .pill.superseded { background: var(--danger-soft); color: var(--danger); }
   .tag { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
   .score { font-family: var(--mono); }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  .empty img { display: block; width: 72px; margin: 0 auto 12px; opacity: .45; filter: saturate(.7); }
   .event { display: grid; grid-template-columns: 150px 110px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
   .event time { color: var(--muted); font-family: var(--mono); font-size: 12px; }
   .event .type { font-weight: 600; }
@@ -52,12 +59,14 @@
   .add.open { display: block; }
   .add .row { display: flex; gap: 8px; margin-top: 8px; }
   .error { color: var(--danger); margin-bottom: 12px; }
-  @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } nav { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } nav button { width: auto; gap: 8px; } .event { grid-template-columns: 1fr; gap: 2px; } }
+  @media (max-width: 700px) { header .meta { display: none; } .layout { grid-template-columns: 1fr; } nav { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } nav button { width: auto; gap: 8px; } .event { grid-template-columns: 1fr; gap: 2px; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>garuna</h1>
+  <img src="/icon.svg" alt="">
+  <h1>Garuna</h1>
+  <span class="gloss">“brain”, in Basque</span>
   <span class="meta" id="meta"></span>
 </header>
 <div class="layout">
@@ -158,7 +167,7 @@ function noteCard(n, score) {
 function renderActivity(list) {
   const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
   api("/api/events?limit=300").then(({ events }) => {
-    if (!events.length) return list.replaceChildren(h("div", { class: "empty" }, "No activity yet."));
+    if (!events.length) return list.replaceChildren(h("div", { class: "empty" }, h("img", { src: "/icon.svg", alt: "" }), "No activity yet."));
     list.replaceChildren(...events.map((e) => {
       let detail = "";
       if (e.type === "injected") {
@@ -183,7 +192,7 @@ function render() {
     items = state.notes.filter((n) => n.meta.status === state.tab).map((n) => noteCard(n));
   }
   const emptyText = state.hits ? "No matching memories." : state.tab === "inbox" ? "Inbox is empty. New low-confidence lessons land here for review." : "Nothing here yet.";
-  list.replaceChildren(...(items.length ? items : [h("div", { class: "empty" }, emptyText)]));
+  list.replaceChildren(...(items.length ? items : [h("div", { class: "empty" }, h("img", { src: "/icon.svg", alt: "" }), emptyText)]));
 }
 
 let searchTimer;

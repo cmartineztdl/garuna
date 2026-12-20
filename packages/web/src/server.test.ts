@@ -77,3 +77,12 @@ describe("server api", () => {
     expect(stats.byStatus).toMatchObject({ active: 2, inbox: 0 });
   });
 });
+
+test("serves the icon without a token, but not to a foreign host", async () => {
+  const { call } = setup();
+  const ok = await call("/icon.svg", { token: null });
+  expect(ok.status).toBe(200);
+  expect(ok.headers.get("content-type")).toBe("image/svg+xml");
+  expect(await ok.text()).toContain("<svg");
+  expect((await call("/icon.svg", { host: "evil.example" })).status).toBe(403);
+});

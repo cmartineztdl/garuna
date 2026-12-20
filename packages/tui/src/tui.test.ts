@@ -13,8 +13,9 @@ test("renders tabs with counts, list and details; strips control chars from note
   const notes = g.store.list().notes;
 
   const list = strip(renderScreen({ tab: 0, cursor: 0, detail: false, message: "" }, notes, 100, 20));
-  expect(list).toContain("inbox (2)");
-  expect(list).toContain("active (1)");
+  expect(list).toContain("Inbox (2)");
+  expect(list).toContain("Active (1)");
+  expect(list).toContain("◖◗ Garuna");
   expect(list).toContain("Prefer small PRs.");
   expect(list).not.toContain("Use bun test.");
   expect(renderScreen({ tab: 0, cursor: 0, detail: false, message: "" }, notes, 100, 20)).not.toContain("\x1b[2J");

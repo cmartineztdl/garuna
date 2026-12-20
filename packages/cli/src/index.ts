@@ -25,7 +25,8 @@ import {
 
 const VERSION = "0.1.0";
 
-const HELP = `garuna ${VERSION} — shared, inspectable memory for coding agents
+const HELP = `◖◗ Garuna ${VERSION} — shared, inspectable memory for coding agents
+   ("garuna" is Basque for "brain")
 
 Usage: garuna <command> [options]
 

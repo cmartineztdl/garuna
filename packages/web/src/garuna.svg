@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
+  <title id="t">garuna: a brain of stone and wood</title>
+  <defs>
+    <path id="hemi" d="M61 15C52 9 40 11 35 20C25 20 17 28 19 39C11 45 9 57 15 65C9 73 11 85 19 91C19 101 29 109 40 107C46 115 56 117 61 113Z"/>
+    <clipPath id="clipL"><use href="#hemi"/></clipPath>
+    <linearGradient id="stone" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b3ada1"/><stop offset=".55" stop-color="#8d877c"/><stop offset="1" stop-color="#6a655c"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c08a52"/><stop offset=".6" stop-color="#9c6a38"/><stop offset="1" stop-color="#7a4f27"/>
+    </linearGradient>
+    <g id="folds" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M35 20C39 28 33 34 42 40"/>
+      <path d="M19 39C29 38 33 47 43 45C50 44 54 37 50 28"/>
+      <path d="M15 65C25 60 31 67 39 61C45 56 53 61 55 52"/>
+      <path d="M19 91C27 84 35 91 41 83C45 77 53 79 55 70"/>
+      <path d="M40 107C41 99 49 101 51 93"/>
+    </g>
+  </defs>
+
+  <!-- left hemisphere: hewn stone -->
+  <g clip-path="url(#clipL)">
+    <rect width="64" height="128" fill="url(#stone)"/>
+    <path d="M0 0H40L28 34L6 46Z" fill="#fff" opacity=".18"/>
+    <path d="M28 34L52 30L44 62L22 58Z" fill="#fff" opacity=".06"/>
+    <path d="M6 46L22 58L14 92L0 84Z" fill="#000" opacity=".07"/>
+    <path d="M44 62L64 56V128H36L30 96Z" fill="#000" opacity=".16"/>
+    <path d="M47 14l-3 9 5 6M10 74l7 3 2 8M30 96l6 2" fill="none" stroke="#4d4942" stroke-width="1" opacity=".55"/>
+    <g fill="#74824a" opacity=".85"><circle cx="24" cy="29" r="2.2"/><circle cx="28" cy="27" r="1.2"/><circle cx="33" cy="98" r="1.8"/><circle cx="30" cy="75" r="1.1"/></g>
+    <use href="#folds" stroke="#d6d1c6" stroke-width="3.6" opacity=".5" transform="translate(.8 1)"/>
+    <use href="#folds" stroke="#45413b" stroke-width="3.2"/>
+  </g>
+  <use href="#hemi" fill="none" stroke="#45413b" stroke-width="3" stroke-linejoin="round"/>
+
+  <!-- right hemisphere: wood, growth rings -->
+  <g transform="translate(128 0) scale(-1 1)">
+    <g clip-path="url(#clipL)">
+      <rect width="64" height="128" fill="url(#wood)"/>
+      <g fill="none" stroke="#5f3b1b" stroke-width="1.1" opacity=".45">
+        <ellipse cx="34" cy="66" rx="4" ry="5"/><ellipse cx="34" cy="66" rx="10" ry="13"/><ellipse cx="34" cy="66" rx="17" ry="22"/>
+        <ellipse cx="34" cy="66" rx="24" ry="32"/><ellipse cx="34" cy="66" rx="31" ry="42"/><ellipse cx="34" cy="66" rx="39" ry="53"/>
+      </g>
+      <ellipse cx="34" cy="66" rx="2" ry="2.6" fill="#5f3b1b" opacity=".7"/>
+      <use href="#folds" stroke="#e2b683" stroke-width="3.6" opacity=".45" transform="translate(.8 1)"/>
+      <use href="#folds" stroke="#4f3015" stroke-width="3.2"/>
+    </g>
+    <use href="#hemi" fill="none" stroke="#4f3015" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>
