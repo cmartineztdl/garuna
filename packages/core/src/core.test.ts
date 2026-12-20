@@ -196,3 +196,34 @@ describe("session sweep", () => {
     expect(staleSessions(store, "claude-code", { idleMs: 0, exclude: "current", now: Date.now() + 1000 }).map((s) => s.session)).toEqual(["busy"]); // "killed" given up after 3 failures
   });
 });
+
+describe("stats and notice", () => {
+  test("stats count prompts, hits, never-injected notes and review outcomes", async () => {
+    const { computeStats } = await import("./stats");
+    const store = new Store(tempDir());
+    const a = store.create({ body: "Use bun.", scope: "global" });
+    const b = store.create({ body: "Old unused rule.", scope: "global" });
+    store.update(b.meta.id, (n) => { n.meta.created = "2020-01-01T00:00:00Z"; });
+    const c = store.create({ body: "Inbox rule.", scope: "global", status: "inbox" });
+    store.setStatus(c.meta.id, "rejected");
+    store.log({ type: "injected", agent: "claude-code", hits: [{ id: a.meta.id, score: 0.9 }] });
+    store.log({ type: "injected", agent: "opencode", hits: [] });
+    store.log({ type: "injected", agent: "preview", hits: [{ id: a.meta.id, score: 0.9 }] });
+    store.log({ type: "learned", created: 2, duplicates: 1 });
+    const st = computeStats(store, 30);
+    expect(st).toMatchObject({ prompts: 2, promptsWithHits: 1, avgHits: 0.5, byAgent: { "claude-code": 1, opencode: 1 }, learnRuns: 1, created: 2, duplicates: 1, rejected: 1 });
+    expect(st.topNotes[0]).toMatchObject({ id: a.meta.id, count: 1 });
+    expect(st.neverInjected.map((n) => n.id)).toEqual([b.meta.id]);
+  });
+
+  test("learned notice: silent on first run, then announces new learned notes once", async () => {
+    const { takeLearnedNotice } = await import("./stats");
+    const store = new Store(tempDir());
+    expect(takeLearnedNotice(store)).toBe("");
+    store.create({ body: "Manual rule.", scope: "global" });
+    store.create({ body: "Learned rule.", scope: "global", source: { agent: "claude-code" } });
+    store.create({ body: "Learned, unsure.", scope: "global", status: "inbox", source: { agent: "opencode" } });
+    expect(takeLearnedNotice(store)).toBe("garuna learned 2 rules since your last session: 1 active, 1 waiting for review (garuna inbox).");
+    expect(takeLearnedNotice(store)).toBe("");
+  });
+});

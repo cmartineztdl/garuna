@@ -50,6 +50,11 @@ export const ConfigSchema = z.object({
     .object({
       enabled: z.boolean().default(true),
       autoWriteThreshold: z.number().min(0).max(1).default(0.8),
+      /**
+       * Global and "always" lessons reach every project and both agents, so they wait in the
+       * inbox for approval whatever their confidence. Project/lang/stack lessons auto-write.
+       */
+      reviewBroad: z.boolean().default(true),
       /** Near-identical text: skipped without asking the judge. Contradictions reach 0.94, so keep this high. */
       dedupeThreshold: z.number().default(0.98),
       /** Neighbours at or above this cosine go to the judge (contradictions measured from 0.86). */

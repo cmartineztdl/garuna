@@ -81,7 +81,8 @@ export async function learn(
     const supersedes = close.filter((n, i) => relations[i] === "contradicts" && n.note.status === "active" && n.note.scope === scope).map((n) => n.note.id);
     const conflicts = close.filter((n, i) => relations[i] === "contradicts" && n.note.status === "active" && n.note.scope !== scope).map((n) => n.note.id);
 
-    const status = lesson.confidence >= cfg.autoWriteThreshold ? "active" : "inbox";
+    const broad = scope === "global" || lesson.tags.includes("always");
+    const status = lesson.confidence >= cfg.autoWriteThreshold && !(cfg.reviewBroad && broad) ? "active" : "inbox";
     const note = deps.store.create({
       body: redact(lesson.text),
       scope,

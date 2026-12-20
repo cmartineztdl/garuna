@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { callServer, type Config, Garuna, isDenied, loadConfig, selfCommand, serverAlive, spawnDetached, staleSessions, trackSession } from "@garuna/core";
+import { callServer, type Config, Garuna, isDenied, loadConfig, selfCommand, serverAlive, spawnDetached, staleSessions, takeLearnedNotice, trackSession } from "@garuna/core";
 
 /** Subset of Claude Code's hook stdin we rely on. Extra fields are ignored. */
 export interface HookInput {
@@ -77,7 +77,13 @@ export async function handleHook(
           for (const s of staleSessions(g.store, AGENT, { idleMs: SWEEP_IDLE_MS, exclude: input.session_id }))
             if (s.transcript) spawn(learnArgv({ session: s.session, transcript: s.transcript, cwd: s.cwd }));
           const block = g.alwaysBlock(cwd);
-          return block ? JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: block } }) : "";
+          // systemMessage is shown to the user; additionalContext goes to the model.
+          const notice = input.source === "startup" || input.source === undefined ? takeLearnedNotice(g.store) : "";
+          if (!block && !notice) return "";
+          return JSON.stringify({
+            ...(notice ? { systemMessage: notice } : {}),
+            ...(block ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: block } } : {}),
+          });
         } finally {
           if (!deps.garuna) g.close();
         }

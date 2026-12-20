@@ -37,7 +37,7 @@ function repo(remote?: string, files: Record<string, string> = {}) {
 }
 
 function engine(llm: LLM | null, over: Record<string, unknown> = {}) {
-  const config = ConfigSchema.parse({ storePath: tempDir(), learn: { minUserMessages: 1, conflictThreshold: 0.5 }, retrieval: { minScore: 0.3, smallPoolMinScore: 0.3 }, ...over });
+  const config = ConfigSchema.parse({ storePath: tempDir(), learn: { minUserMessages: 1, conflictThreshold: 0.5, reviewBroad: false }, retrieval: { minScore: 0.3, smallPoolMinScore: 0.3 }, ...over });
   return Garuna.open({ config, embedder: new FakeEmbedder(), llm });
 }
 
@@ -198,6 +198,20 @@ describe("learn + inject end to end", () => {
     expect(g2.store.get(old.id)!.meta).toMatchObject({ status: "superseded", superseded_by: neu.id });
   });
 
+  test("global and always lessons wait for review by default, whatever their confidence", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const g = engine(
+      new ScriptedLLM([
+        { text: "Answer in Spanish.", scope: "global", tags: ["always"], confidence: 0.99 },
+        { text: "Prefer early returns over nested ifs.", scope: "global", confidence: 0.95 },
+        { text: "Use bun test in this repo.", scope: "project", confidence: 0.95 },
+      ]),
+      { learn: { minUserMessages: 1 } },
+    );
+    const res = await g.learn({ turns, cwd: root, agent: "a" });
+    expect(res.lessons.map((l) => l.outcome.kind === "created" && l.outcome.status)).toEqual(["inbox", "inbox", "active"]);
+  });
+
   test("a rejected lesson is not learned again", async () => {
     const root = repo();
     const lesson = { text: "Always add emojis to commit messages.", scope: "global", confidence: 0.95 };
@@ -239,7 +253,7 @@ describe("learn + inject end to end", () => {
 
   test("each window of a long session is read", async () => {
     const llm = new ScriptedLLM([]);
-    const g = engine(llm, { learn: { minUserMessages: 1, maxTranscriptChars: 200, maxWindows: 20 } });
+    const g = engine(llm, { learn: { minUserMessages: 1, maxTranscriptChars: 200, maxWindows: 20, reviewBroad: false } });
     const long = Array.from({ length: 12 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", text: `message ${i} ${"y".repeat(60)}` }));
     await g.learn({ turns: long, cwd: repo(), agent: "a" });
     expect(llm.calls.length).toBeGreaterThan(1);

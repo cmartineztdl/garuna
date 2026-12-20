@@ -10,6 +10,7 @@ import {
   configPath,
   detectContext,
   Garuna,
+  computeStats,
   failSession,
   finishSession,
   loadConfig,
@@ -38,6 +39,7 @@ Memory
   edit <id>                                                       Open the note in $EDITOR
   context [--cwd DIR]                                             Show detected project and scopes
   preview <prompt> [--cwd DIR]                                    Show what would be injected for a prompt
+  stats [--days 30] [--json]                                      Usage: injections, learning, review, unused and ineffective notes
 
 Interfaces
   ui [--port N] [--no-open]     Start the local server and open the dashboard
@@ -124,6 +126,7 @@ async function main(argv: string[]): Promise<void> {
     allowPositionals: true,
     options: {
       status: { type: "string" },
+      days: { type: "string" },
       scope: { type: "string" },
       tags: { type: "string" },
       all: { type: "boolean" },
@@ -220,6 +223,33 @@ async function main(argv: string[]): Promise<void> {
       if (o.json) return out(JSON.stringify(notes.map(({ meta, body }) => ({ meta, body })), null, 2));
       if (!notes.length) return out(cmd === "inbox" ? "Inbox is empty." : "No notes.");
       for (const n of notes) out(fmtNote(n));
+      return;
+    }
+
+    case "stats": {
+      const g = Garuna.open({ llm: null });
+      const st = computeStats(g.store, Number(o.days ?? 30));
+      if (o.json) return out(JSON.stringify(st, null, 2));
+      const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
+      out(`Last ${st.days} days`);
+      out(`  prompts         ${st.prompts} (${Object.entries(st.byAgent).map(([a, n]) => `${a} ${n}`).join(", ") || "none"})`);
+      out(`  with memory     ${st.promptsWithHits} (${pct(st.promptsWithHits, st.prompts)}), ${st.avgHits.toFixed(2)} notes per prompt`);
+      out(`  learning        ${st.learnRuns} runs, ${st.created} created, ${st.duplicates} duplicates, ${st.learnErrors} errors`);
+      out(`  review          ${st.approved} approved, ${st.rejected} rejected, ${st.byStatus.inbox ?? 0} waiting`);
+      if (st.conflicts) out(`  conflicts       ${st.conflicts} (project rules contradicting broader ones)`);
+      out(`  notes           ${Object.entries(st.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}`);
+      if (st.topNotes.length) {
+        out("\nMost injected");
+        for (const n of st.topNotes.slice(0, 5)) out(`  ${String(n.count).padStart(4)}  ${n.id.slice(-6)}  ${n.body}`);
+      }
+      if (st.ineffective.length) {
+        out("\nCorrected again while injected (rule may not be working)");
+        for (const n of st.ineffective) out(`  ${String(n.count).padStart(4)}  ${n.id.slice(-6)}  ${n.body}`);
+      }
+      if (st.neverInjected.length) {
+        out(`\nNever injected (active for over a week): ${st.neverInjected.length}`);
+        for (const n of st.neverInjected.slice(0, 5)) out(`        ${n.id.slice(-6)}  ${n.body}`);
+      }
       return;
     }
 

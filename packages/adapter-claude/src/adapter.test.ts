@@ -96,3 +96,16 @@ describe("session-start sweep", () => {
     expect(g.store.getState("pending-claude-code-now")).toMatchObject({ session: "now", cwd: dir });
   });
 });
+
+test("session-start shows the user what was learned, and gives the model the always-rules", async () => {
+  const config = ConfigSchema.parse({ storePath: tempDir() });
+  const g = Garuna.open({ config, embedder: new FakeEmbedder(), llm: null });
+  const deps = { config, garuna: () => g, spawn: () => {} };
+  expect(await handleHook("session-start", { source: "startup", cwd: tempDir() }, deps)).toBe(""); // first run sets the marker
+  g.store.create({ body: "Answer in Spanish.", scope: "global", tags: ["always"], source: { agent: "opencode" } });
+  const out = JSON.parse(await handleHook("session-start", { source: "startup", cwd: tempDir() }, deps));
+  expect(out.systemMessage).toBe("garuna learned 1 rule since your last session: 1 active.");
+  expect(out.hookSpecificOutput).toMatchObject({ hookEventName: "SessionStart", additionalContext: expect.stringContaining("Answer in Spanish.") });
+  // After compaction: rules again, no repeated notice.
+  expect(JSON.parse(await handleHook("session-start", { source: "compact", cwd: tempDir() }, deps)).systemMessage).toBeUndefined();
+});

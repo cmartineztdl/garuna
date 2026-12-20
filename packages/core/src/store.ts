@@ -160,6 +160,25 @@ export class Store {
     rmSync(join(this.root, "state", `${safeKey(key)}.json`), { force: true });
   }
 
+  /** Events from the append-only log, oldest first. Unparseable lines are skipped. */
+  events(sinceMs = 0): StoreEvent[] {
+    let text = "";
+    try {
+      text = readFileSync(this.eventsPath, "utf8");
+    } catch {
+      return [];
+    }
+    const out: StoreEvent[] = [];
+    for (const line of text.split("\n")) {
+      if (!line) continue;
+      try {
+        const e = JSON.parse(line) as StoreEvent;
+        if (!sinceMs || Date.parse(e.ts ?? "") >= sinceMs) out.push(e);
+      } catch {}
+    }
+    return out;
+  }
+
   log(event: StoreEvent): void {
     appendFileSync(this.eventsPath, JSON.stringify({ ts: new Date().toISOString(), ...event }) + "\n");
   }

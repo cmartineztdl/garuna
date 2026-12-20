@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { ensureToken, Garuna, type Status, STATUSES, type StoredNote } from "@garuna/core";
+import { computeStats, ensureToken, Garuna, type Status, STATUSES, type StoredNote } from "@garuna/core";
 
 const HTML_PATH = new URL("./dashboard.html", import.meta.url);
 
@@ -98,7 +98,8 @@ export function createHandler(g: Garuna, token: string, port: number) {
         const { notes, errors } = g.store.list();
         const byStatus = Object.fromEntries(STATUSES.map((s) => [s, notes.filter((n) => n.meta.status === s).length]));
         const scopes = [...new Set(notes.map((n) => n.meta.scope))].sort();
-        return json({ byStatus, scopes, errors, storePath: g.config.storePath, embedding: g.embedder.modelId });
+        const usage = computeStats(g.store, Number(url.searchParams.get("days") ?? 30));
+        return json({ byStatus, scopes, errors, storePath: g.config.storePath, embedding: g.embedder.modelId, usage });
       }
       return err(404, "not found");
     } catch (e) {
