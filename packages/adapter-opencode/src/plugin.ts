@@ -1,10 +1,12 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Garuna, spawnDetached, type Turn } from "@garuna/core";
+import { finishSession, Garuna, isDenied, spawnDetached, staleSessions, trackSession, type Turn } from "@garuna/core";
 import { Plugin } from "@opencode/plugin";
 
 export const AGENT = "opencode";
 const LEARN_DEBOUNCE_MS = 2 * 60_000;
+/** Recorded sessions idle this long that were never learned from are picked up at the next start. */
+const SWEEP_IDLE_MS = 30 * 60_000;
 
 /** Minimal shape of OpenCode V2 session messages we read (see @opencode/schema session-message). */
 type AnyMessage = { type?: string; text?: string; content?: Array<{ type?: string; text?: string }> };
@@ -73,6 +75,7 @@ export default Plugin.define({
       await ctx.session.hook("prompt", async (event) => {
         try {
           const text = event.prompt.text;
+          if (!isDenied(cwd, garuna.config.privacy.denylist)) trackSession(garuna.store, { agent: AGENT, session: event.sessionID, cwd });
           cache.set(event.sessionID, text.trim() ? await garuna.inject({ prompt: text, cwd, agent: AGENT, session: event.sessionID }) : "");
         } catch (err) {
           logError(garuna, err);
@@ -97,11 +100,14 @@ export default Plugin.define({
     // 3. Learn when a session has been idle for a while (debounced per session), and on shutdown.
     // Extraction is slow and OpenCode may exit right after `run`, so snapshot the turns and hand
     // them to a detached `garuna learn` (same as the Claude adapter). In-process only as a fallback.
-    const learn = async (sessionID: string) => {
+    const learn = async (sessionID: string): Promise<boolean> => {
       try {
         const messages: readonly AnyMessage[] = await ctx.session.context({ sessionID: sessionID as never });
         const turns = toTurns(messages);
-        if (!turns.some((t) => t.role === "user")) return;
+        if (!turns.some((t) => t.role === "user")) {
+          finishSession(garuna.store, AGENT, sessionID);
+          return true;
+        }
         const bin = Bun.which("garuna");
         if (bin) {
           const file = join(garuna.config.storePath, "state", `turns-${AGENT}-${sessionID.replace(/[^\w-]/g, "_")}.json`);
@@ -110,9 +116,12 @@ export default Plugin.define({
           spawnDetached([bin, "learn", "--agent", AGENT, "--session", sessionID, "--cwd", cwd, "--turns-file", file]);
         } else {
           await garuna.learnSession({ turns, cwd, agent: AGENT, session: sessionID });
+          finishSession(garuna.store, AGENT, sessionID);
         }
+        return true;
       } catch (err) {
         logError(garuna, err);
+        return false;
       }
     };
     registrations.push(
@@ -127,6 +136,13 @@ export default Plugin.define({
         );
       }),
     );
+
+    // Sessions that never reached idle or shutdown (killed process) are learned from now,
+    // if OpenCode can still load them. Ones that fail are dropped rather than retried forever.
+    for (const s of staleSessions(garuna.store, AGENT, { idleMs: SWEEP_IDLE_MS }))
+      void (async () => {
+        if (!(await learn(s.session))) finishSession(garuna.store, AGENT, s.session);
+      })();
 
     return async () => {
       // Flush pending learning on shutdown, then release resources.

@@ -50,8 +50,13 @@ export const ConfigSchema = z.object({
     .object({
       enabled: z.boolean().default(true),
       autoWriteThreshold: z.number().min(0).max(1).default(0.8),
-      dedupeThreshold: z.number().default(0.95),
-      conflictThreshold: z.number().default(0.88),
+      /** Near-identical text: skipped without asking the judge. Contradictions reach 0.94, so keep this high. */
+      dedupeThreshold: z.number().default(0.98),
+      /** Neighbours at or above this cosine go to the judge (contradictions measured from 0.86). */
+      conflictThreshold: z.number().default(0.84),
+      judgeTopK: z.number().int().positive().default(3),
+      /** Long sessions are split into windows of maxTranscriptChars; at most this many (most recent) are read. */
+      maxWindows: z.number().int().positive().default(4),
       minUserMessages: z.number().int().default(2),
       maxTranscriptChars: z.number().int().default(60_000),
     })

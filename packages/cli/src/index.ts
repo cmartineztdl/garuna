@@ -10,6 +10,8 @@ import {
   configPath,
   detectContext,
   Garuna,
+  failSession,
+  finishSession,
   loadConfig,
   readClaudeTranscript,
   scopesFor,
@@ -194,11 +196,13 @@ async function main(argv: string[]): Promise<void> {
           rmSync(o["turns-file"], { force: true });
         } else turns = JSON.parse(await readStdin());
         const res = await g.learnSession({ turns, cwd, agent: o.agent!, session: o.session! });
+        finishSession(g.store, o.agent!, o.session!);
         if (res.skipped) out(`skipped: ${res.skipped}`);
         for (const { lesson, outcome } of res.lessons)
           out(outcome.kind === "created" ? `${outcome.status.padEnd(9)} ${outcome.id}  ${lesson.text}` : `duplicate ${outcome.of}  ${lesson.text}`);
       } catch (e) {
         g.store.log({ type: "learn-error", agent: o.agent, session: o.session, error: (e as Error).message });
+        failSession(g.store, o.agent!, o.session!);
         throw e;
       } finally {
         g.store.deleteState(lockKey);

@@ -50,6 +50,32 @@ export function readClaudeTranscript(path: string): Turn[] {
   return parseClaudeTranscript(readFileSync(path, "utf8"));
 }
 
+const render = (t: Turn, maxChars: number) =>
+  t.role === "user"
+    ? `USER: ${t.text.length > maxChars - 20 ? `${t.text.slice(0, maxChars - 20)} […]` : t.text}`
+    : `ASSISTANT: ${t.text.length > 1500 ? `${t.text.slice(0, 1500)} […]` : t.text}`;
+
+/**
+ * Splits a long session into windows of at most `maxChars`, oldest first, so early
+ * corrections are not lost. Consecutive windows share `overlap` turns of context.
+ * Returns at most `maxWindows` (the most recent) and how many were dropped.
+ */
+export function renderWindows(turns: Turn[], maxChars: number, maxWindows = 4, overlap = 2): { windows: string[]; dropped: number } {
+  const parts = turns.map((t) => render(t, maxChars));
+  const windows: string[] = [];
+  let start = 0;
+  while (start < parts.length) {
+    let end = start;
+    let len = 0;
+    while (end < parts.length && (end === start || len + parts[end]!.length + 2 <= maxChars)) len += parts[end++]!.length + 2;
+    windows.push(parts.slice(start, end).join("\n\n"));
+    if (end >= parts.length) break;
+    start = Math.max(start + 1, end - overlap);
+  }
+  const dropped = Math.max(0, windows.length - maxWindows);
+  return { windows: windows.slice(dropped), dropped };
+}
+
 /**
  * Renders turns for the extractor, keeping the most recent content when over budget.
  * Assistant turns are truncated harder: the user's words are what we learn from.

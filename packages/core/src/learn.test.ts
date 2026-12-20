@@ -8,19 +8,22 @@ import { type LLM, parseLessons } from "./extract";
 import { resolveScope } from "./learn";
 import { isDenied, redact } from "./privacy";
 import { FakeEmbedder, tempDir } from "./testing";
-import { parseClaudeTranscript, renderTranscript } from "./transcript";
+import { parseClaudeTranscript, renderTranscript, renderWindows } from "./transcript";
 
-/** LLM double: first call returns `lessons`, later calls answer the judge. */
-class ScriptedLLM implements LLM {
+/** LLM double: extraction calls return `lessons`; judge calls answer `relation` for every OLD rule. */
+export class ScriptedLLM implements LLM {
   readonly name = "scripted";
   calls: { system: string; user: string }[] = [];
   constructor(
     private lessons: unknown[],
     private relation: string = "unrelated",
   ) {}
+  get judgeCalls() {
+    return this.calls.filter((c) => c.system.includes("compare a NEW rule"));
+  }
   async complete(system: string, user: string) {
     this.calls.push({ system, user });
-    if (system.includes("compare two rules")) return JSON.stringify({ relation: this.relation });
+    if (system.includes("compare a NEW rule")) return JSON.stringify({ relations: (user.match(/^OLD \d+:/gm) ?? []).map(() => this.relation) });
     return "```json\n" + JSON.stringify({ lessons: this.lessons }) + "\n```";
   }
 }
@@ -108,6 +111,20 @@ describe("transcript", () => {
     ]);
   });
 
+  test("long sessions become overlapping windows, oldest first, most recent kept", () => {
+    const t = Array.from({ length: 10 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", text: `turn${i} ${"x".repeat(30)}` }));
+    const { windows, dropped } = renderWindows(t, 130, 10, 1);
+    expect(dropped).toBe(0);
+    expect(windows[0]).toContain("turn0");
+    expect(windows.at(-1)).toContain("turn9");
+    expect(windows.every((w) => w.length <= 130)).toBe(true);
+    // overlap: the last turn of a window opens the next one
+    expect(windows[1]!.startsWith(windows[0]!.split("\n\n").at(-1)!)).toBe(true);
+    const capped = renderWindows(t, 130, 2, 1);
+    expect(capped.windows).toEqual(windows.slice(-2));
+    expect(capped.dropped).toBe(windows.length - 2);
+  });
+
   test("render keeps the most recent turns within budget", () => {
     const out = renderTranscript([{ role: "user", text: "a".repeat(100) }, { role: "user", text: "latest" }], 50);
     expect(out).toBe("USER: latest");
@@ -179,6 +196,54 @@ describe("learn + inject end to end", () => {
 
     await g2.approve(neu.id);
     expect(g2.store.get(old.id)!.meta).toMatchObject({ status: "superseded", superseded_by: neu.id });
+  });
+
+  test("a rejected lesson is not learned again", async () => {
+    const root = repo();
+    const lesson = { text: "Always add emojis to commit messages.", scope: "global", confidence: 0.95 };
+    const g = engine(new ScriptedLLM([lesson]));
+    const first = (await g.learn({ turns, cwd: root, agent: "a" })).lessons[0]!.outcome as { id: string };
+    await g.reject(first.id);
+    const again = await g.learn({ turns, cwd: root, agent: "a" });
+    expect(again.lessons[0]!.outcome).toMatchObject({ kind: "duplicate", of: first.id, rejected: true });
+    expect(g.store.list().notes).toHaveLength(1);
+  });
+
+  test("duplicates are found across scopes (project lesson vs existing global note)", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const g = engine(new ScriptedLLM([{ text: "Use bun test, not jest.", scope: "project", confidence: 0.95 }]));
+    g.store.create({ body: "Use bun test, not jest.", scope: "global" });
+    const res = await g.learn({ turns, cwd: root, agent: "a" });
+    expect(res.lessons[0]!.outcome.kind).toBe("duplicate");
+  });
+
+  test("the judge is asked once for all close neighbours", async () => {
+    const root = repo();
+    const llm = new ScriptedLLM([{ text: "Use bun to install packages and run scripts.", scope: "global", confidence: 0.95 }]);
+    const g = engine(llm);
+    g.store.create({ body: "Use pnpm to install packages.", scope: "global" });
+    g.store.create({ body: "Use npm to run scripts and install packages.", scope: "global" });
+    await g.learn({ turns, cwd: root, agent: "a" });
+    expect(llm.judgeCalls).toHaveLength(1);
+    expect(llm.judgeCalls[0]!.user.match(/^OLD \d+:/gm)).toHaveLength(2);
+  });
+
+  test("a project rule contradicting a global rule does not retire it", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const g = engine(new ScriptedLLM([{ text: "Use npm to install packages here.", scope: "project", confidence: 0.95 }], "contradicts"));
+    const global = g.store.create({ body: "Use pnpm to install packages.", scope: "global" });
+    const res = (await g.learn({ turns, cwd: root, agent: "a" })).lessons[0]!.outcome;
+    expect(res).toMatchObject({ kind: "created", status: "active", supersedes: [] });
+    expect(g.store.get(global.meta.id)!.meta.status).toBe("active");
+  });
+
+  test("each window of a long session is read", async () => {
+    const llm = new ScriptedLLM([]);
+    const g = engine(llm, { learn: { minUserMessages: 1, maxTranscriptChars: 200, maxWindows: 20 } });
+    const long = Array.from({ length: 12 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", text: `message ${i} ${"y".repeat(60)}` }));
+    await g.learn({ turns: long, cwd: repo(), agent: "a" });
+    expect(llm.calls.length).toBeGreaterThan(1);
+    expect(llm.calls[0]!.user).toContain("message 0");
   });
 
   test("denylisted directories neither learn nor inject", async () => {

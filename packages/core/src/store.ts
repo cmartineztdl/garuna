@@ -135,6 +135,27 @@ export class Store {
     writeFileSync(join(this.root, "state", `${safeKey(key)}.json`), JSON.stringify(value));
   }
 
+  /** State entries whose key starts with `prefix`, newest write last. */
+  listState<T>(prefix: string): { key: string; value: T }[] {
+    const dir = join(this.root, "state");
+    let files: string[] = [];
+    try {
+      files = readdirSync(dir);
+    } catch {
+      return [];
+    }
+    const p = safeKey(prefix);
+    return files
+      .filter((f) => f.startsWith(p) && f.endsWith(".json"))
+      .flatMap((f) => {
+        try {
+          return [{ key: f.slice(0, -5), value: JSON.parse(readFileSync(join(dir, f), "utf8")) as T }];
+        } catch {
+          return [];
+        }
+      });
+  }
+
   deleteState(key: string): void {
     rmSync(join(this.root, "state", `${safeKey(key)}.json`), { force: true });
   }

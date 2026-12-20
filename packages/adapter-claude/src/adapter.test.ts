@@ -75,3 +75,24 @@ describe("hooks", () => {
     expect(readFileSync(join(config.storePath, "logs", "garuna.log"), "utf8")).toContain("boom");
   });
 });
+
+describe("session-start sweep", () => {
+  test("records the session and spawns learning for an idle, unlearned one", async () => {
+    const { writeFileSync, utimesSync } = await import("node:fs");
+    const { trackSession } = await import("@garuna/core");
+    const config = ConfigSchema.parse({ storePath: tempDir() });
+    const g = Garuna.open({ config, embedder: new FakeEmbedder(), llm: null });
+    const dir = tempDir();
+    const killed = join(dir, "killed.jsonl");
+    writeFileSync(killed, "{}");
+    const hourAgo = (Date.now() - 3600_000) / 1000;
+    utimesSync(killed, hourAgo, hourAgo);
+    trackSession(g.store, { agent: "claude-code", session: "killed", transcript: killed, cwd: dir }, Date.now() - 3600_000);
+
+    const spawned: string[][] = [];
+    await handleHook("session-start", { session_id: "now", transcript_path: join(dir, "now.jsonl"), cwd: dir }, { config, garuna: () => g, spawn: (a) => spawned.push(a) });
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]).toEqual(expect.arrayContaining(["learn", "--session", "killed", "--transcript", killed]));
+    expect(g.store.getState("pending-claude-code-now")).toMatchObject({ session: "now", cwd: dir });
+  });
+});

@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { callServer, type Config, Garuna, loadConfig, selfCommand, serverAlive, spawnDetached } from "@garuna/core";
+import { callServer, type Config, Garuna, isDenied, loadConfig, selfCommand, serverAlive, spawnDetached, staleSessions, trackSession } from "@garuna/core";
 
 /** Subset of Claude Code's hook stdin we rely on. Extra fields are ignored. */
 export interface HookInput {
@@ -15,6 +15,21 @@ export interface HookInput {
 
 export const AGENT = "claude-code";
 const SERVER_TIMEOUT_MS = 800;
+/** A recorded session idle this long without having been learned from is swept at the next start. */
+const SWEEP_IDLE_MS = 30 * 60_000;
+
+type Spawn = (argv: string[]) => void;
+
+function learnArgv(s: { session: string; transcript: string; cwd: string }, delayMs?: number): string[] {
+  return [
+    ...selfCommand(), "learn",
+    "--agent", AGENT,
+    "--transcript", s.transcript,
+    "--session", s.session,
+    "--cwd", s.cwd,
+    ...(delayMs ? ["--delay", String(delayMs)] : []),
+  ];
+}
 
 export type HookEvent = "session-start" | "user-prompt-submit" | "session-end";
 
@@ -26,8 +41,8 @@ function logError(cfg: Config | null, err: unknown): void {
   } catch {}
 }
 
-async function ensureServer(cfg: Config): Promise<void> {
-  if (!(await serverAlive(cfg, 200))) spawnDetached([...selfCommand(), "serve", "--quiet"]);
+async function ensureServer(cfg: Config, spawn: Spawn): Promise<void> {
+  if (!(await serverAlive(cfg, 200))) spawn([...selfCommand(), "serve", "--quiet"]);
 }
 
 /** Output for UserPromptSubmit: JSON additionalContext, or nothing. */
@@ -40,17 +55,27 @@ export function promptOutput(block: string): string {
  * Handles one hook call. Never throws and never blocks the agent:
  * every failure ends as empty output with exit code 0.
  */
-export async function handleHook(event: HookEvent, input: HookInput, deps: { config?: Config; garuna?: () => Garuna } = {}): Promise<string> {
+export async function handleHook(
+  event: HookEvent,
+  input: HookInput,
+  deps: { config?: Config; garuna?: () => Garuna; spawn?: Spawn } = {},
+): Promise<string> {
   if (process.env.GARUNA_SKIP === "1") return "";
+  const spawn = deps.spawn ?? spawnDetached;
   let cfg: Config | null = null;
   try {
     cfg = deps.config ?? loadConfig();
     const cwd = input.cwd ?? process.cwd();
     switch (event) {
       case "session-start": {
-        await ensureServer(cfg);
+        if (!deps.garuna) await ensureServer(cfg, spawn);
         const g = deps.garuna?.() ?? Garuna.open({ config: cfg, llm: null });
         try {
+          if (input.session_id && input.transcript_path && !isDenied(cwd, cfg.privacy.denylist))
+            trackSession(g.store, { agent: AGENT, session: input.session_id, transcript: input.transcript_path, cwd });
+          // Learn from earlier sessions that never reached a clean SessionEnd (killed terminal, crash).
+          for (const s of staleSessions(g.store, AGENT, { idleMs: SWEEP_IDLE_MS, exclude: input.session_id }))
+            if (s.transcript) spawn(learnArgv({ session: s.session, transcript: s.transcript, cwd: s.cwd }));
           const block = g.alwaysBlock(cwd);
           return block ? JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: block } }) : "";
         } finally {
@@ -64,7 +89,7 @@ export async function handleHook(event: HookEvent, input: HookInput, deps: { con
         const viaServer = deps.garuna ? null : await callServer<{ block: string }>(cfg, "/api/inject", req, SERVER_TIMEOUT_MS);
         if (viaServer) return promptOutput(viaServer.block);
         // Cold path: answer in-process (slower, loads the model) and warm the server for next time.
-        if (!deps.garuna) await ensureServer(cfg);
+        if (!deps.garuna) await ensureServer(cfg, spawn);
         const g = deps.garuna?.() ?? Garuna.open({ config: cfg, llm: null });
         try {
           return promptOutput(await g.inject(req));
@@ -75,14 +100,8 @@ export async function handleHook(event: HookEvent, input: HookInput, deps: { con
 
       case "session-end": {
         if (!input.transcript_path || !input.session_id) return "";
-        spawnDetached([
-          ...selfCommand(), "learn",
-          "--agent", AGENT,
-          "--transcript", input.transcript_path,
-          "--session", input.session_id,
-          "--cwd", cwd,
-          "--delay", "1500", // transcript is written asynchronously
-        ]);
+        // 1.5 s delay: the transcript is written asynchronously.
+        spawn(learnArgv({ session: input.session_id, transcript: input.transcript_path, cwd }, 1500));
         return "";
       }
     }

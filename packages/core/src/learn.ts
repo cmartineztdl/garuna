@@ -1,11 +1,11 @@
 import type { Config } from "./config";
-import { detectContext, type ProjectContext } from "./context";
+import { detectContext, type ProjectContext, scopesFor } from "./context";
 import type { Embedder } from "./embed";
 import { EXTRACT_PROMPT_VERSION, extractLessons, judge, type Lesson, type LLM } from "./extract";
 import type { NoteIndex } from "./index-db";
 import { redact } from "./privacy";
 import type { Store } from "./store";
-import { renderTranscript, type Turn } from "./transcript";
+import { renderWindows, type Turn } from "./transcript";
 
 export interface LearnInput {
   turns: Turn[];
@@ -16,7 +16,7 @@ export interface LearnInput {
 
 export type LessonOutcome =
   | { kind: "created"; id: string; status: "active" | "inbox"; supersedes: string[] }
-  | { kind: "duplicate"; of: string };
+  | { kind: "duplicate"; of: string; rejected?: boolean };
 
 export interface LearnResult {
   skipped?: string;
@@ -41,40 +41,45 @@ export async function learn(
   const userTurns = input.turns.filter((t) => t.role === "user").length;
   if (userTurns < cfg.minUserMessages) return { skipped: `only ${userTurns} user messages`, lessons: [] };
 
-  let transcript = renderTranscript(input.turns, cfg.maxTranscriptChars);
-  if (privacy.redact) transcript = redact(transcript);
   const ctx = detectContext(input.cwd);
-  const lessons = await extractLessons(deps.llm, transcript, ctx);
+  const { windows, dropped } = renderWindows(input.turns, cfg.maxTranscriptChars, cfg.maxWindows);
+  if (dropped) deps.store.log({ type: "learn-truncated", agent: input.agent, session: input.session, droppedWindows: dropped });
+  const lessons: Lesson[] = [];
+  for (const w of windows) lessons.push(...(await extractLessons(deps.llm, privacy.redact ? redact(w) : w, ctx)));
 
+  // Duplicates are looked for in every scope visible here, not only the lesson's own:
+  // the same rule must not exist as both global and project.
+  const visible = scopesFor(ctx);
   const results: LearnResult["lessons"] = [];
   for (const lesson of lessons) {
-    await deps.index.sync();
+    await deps.index.sync(); // includes notes created for earlier lessons of this session
     const scope = resolveScope(lesson.scope, ctx);
     const [vec] = await deps.embedder.embed([lesson.text], "query");
-    const neighbours = deps.index.nearest(vec!, [scope], ["active", "inbox"]);
+    // Rejected notes count: a lesson you said no to must not come back.
+    const neighbours = deps.index.nearest(vec!, [...new Set([scope, ...visible])], ["active", "inbox", "rejected"]);
+
+    const duplicate = (of: { id: string; status: string }) => {
+      const rejected = of.status === "rejected";
+      results.push({ lesson, outcome: { kind: "duplicate", of: of.id, ...(rejected ? { rejected } : {}) } });
+      deps.store.log({ type: "duplicate", of: of.id, rejected, agent: input.agent, session: input.session });
+    };
 
     const top = neighbours[0];
     if (top && top.score >= cfg.dedupeThreshold) {
-      results.push({ lesson, outcome: { kind: "duplicate", of: top.note.id } });
-      deps.store.log({ type: "duplicate", of: top.note.id, agent: input.agent, session: input.session });
+      duplicate(top.note);
       continue;
     }
 
-    let duplicateOf: string | null = null;
-    const supersedes: string[] = [];
-    for (const n of neighbours.filter((n) => n.score >= cfg.conflictThreshold).slice(0, 3)) {
-      const rel = await judge(deps.llm, lesson.text, n.note.body);
-      if (rel === "duplicate") {
-        duplicateOf = n.note.id;
-        break;
-      }
-      if (rel === "contradicts" && n.note.status === "active") supersedes.push(n.note.id);
-    }
-    if (duplicateOf) {
-      results.push({ lesson, outcome: { kind: "duplicate", of: duplicateOf } });
-      deps.store.log({ type: "duplicate", of: duplicateOf, agent: input.agent, session: input.session });
+    const close = neighbours.filter((n) => n.score >= cfg.conflictThreshold).slice(0, cfg.judgeTopK);
+    const relations = await judge(deps.llm, lesson.text, close.map((n) => n.note.body));
+    const dupIdx = relations.indexOf("duplicate");
+    if (dupIdx >= 0) {
+      duplicate(close[dupIdx]!.note);
       continue;
     }
+    // Only a rule in the same scope is replaced: a project exception must not retire a global rule.
+    const supersedes = close.filter((n, i) => relations[i] === "contradicts" && n.note.status === "active" && n.note.scope === scope).map((n) => n.note.id);
+    const conflicts = close.filter((n, i) => relations[i] === "contradicts" && n.note.status === "active" && n.note.scope !== scope).map((n) => n.note.id);
 
     const status = lesson.confidence >= cfg.autoWriteThreshold ? "active" : "inbox";
     const note = deps.store.create({
@@ -86,6 +91,7 @@ export async function learn(
       supersedes,
       source: { agent: input.agent, session: input.session, project: ctx.project, date: new Date().toISOString().slice(0, 10) },
     });
+    if (conflicts.length) deps.store.log({ type: "conflict", id: note.meta.id, with: conflicts });
     // Inbox notes carry the intent; the supersede happens on approval.
     if (status === "active" && supersedes.length) deps.store.supersede(note.meta.id, supersedes);
     results.push({ lesson, outcome: { kind: "created", id: note.meta.id, status, supersedes } });

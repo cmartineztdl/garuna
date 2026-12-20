@@ -165,3 +165,34 @@ describe("selfCommand", () => {
     process.argv[1] = saved!;
   });
 });
+
+describe("session sweep", () => {
+  test("idle, unlearned sessions are returned; finished, current and vanished ones are not", async () => {
+    const { trackSession, finishSession, failSession, staleSessions } = await import("./sessions");
+    const { utimesSync, writeFileSync } = await import("node:fs");
+    const store = new Store(tempDir());
+    const dir = tempDir();
+    const now = Date.now();
+    const old = (name: string) => {
+      const p = `${dir}/${name}.jsonl`;
+      writeFileSync(p, "{}");
+      utimesSync(p, (now - 3600_000) / 1000, (now - 3600_000) / 1000);
+      return p;
+    };
+    trackSession(store, { agent: "claude-code", session: "killed", cwd: dir, transcript: old("killed") }, now - 3600_000);
+    trackSession(store, { agent: "claude-code", session: "done", cwd: dir, transcript: old("done") }, now - 3600_000);
+    trackSession(store, { agent: "claude-code", session: "current", cwd: dir, transcript: old("current") }, now - 3600_000);
+    trackSession(store, { agent: "claude-code", session: "gone", cwd: dir, transcript: `${dir}/missing.jsonl` }, now - 3600_000);
+    trackSession(store, { agent: "claude-code", session: "busy", cwd: dir, transcript: `${dir}/busy.jsonl` }, now);
+    writeFileSync(`${dir}/busy.jsonl`, "{}"); // written just now → still active
+    trackSession(store, { agent: "opencode", session: "other-agent", cwd: dir }, now - 3600_000);
+    finishSession(store, "claude-code", "done");
+
+    const stale = staleSessions(store, "claude-code", { idleMs: 30 * 60_000, exclude: "current", now });
+    expect(stale.map((s) => s.session)).toEqual(["killed"]);
+    expect(store.getState("pending-claude-code-gone")).toBeNull(); // dropped, nothing to learn from
+
+    for (let i = 0; i < 3; i++) failSession(store, "claude-code", "killed");
+    expect(staleSessions(store, "claude-code", { idleMs: 0, exclude: "current", now: Date.now() + 1000 }).map((s) => s.session)).toEqual(["busy"]); // "killed" given up after 3 failures
+  });
+});

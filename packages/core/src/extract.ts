@@ -29,10 +29,11 @@ Most sessions contain NO lessons. Returning {"lessons": []} is the correct, comm
 
 Respond with JSON only, no prose: {"lessons":[{"text":"…","scope":"…","tags":["…"],"confidence":0.0}]}`;
 
-export const JUDGE_SYSTEM = `You compare two rules from a developer's memory. Answer with JSON only: {"relation":"duplicate"|"contradicts"|"unrelated"}.
-- "duplicate": they say the same thing.
+export const JUDGE_SYSTEM = `You compare a NEW rule with numbered OLD rules from a developer's memory. For each OLD rule, in order, decide:
+- "duplicate": NEW says the same thing as OLD (wording may differ).
 - "contradicts": following NEW means not following OLD (NEW replaces OLD).
-- "unrelated": otherwise (including compatible or complementary rules).`;
+- "unrelated": otherwise, including compatible or complementary rules.
+Answer with JSON only: {"relations":["duplicate"|"contradicts"|"unrelated", ...]} with exactly one entry per OLD rule.`;
 
 export const LessonSchema = z.object({
   text: z.string().min(3).max(600),
@@ -73,9 +74,13 @@ export async function extractLessons(llm: LLM, transcript: string, ctx: { projec
 
 export type Relation = "duplicate" | "contradicts" | "unrelated";
 
-export async function judge(llm: LLM, newText: string, oldText: string): Promise<Relation> {
-  const out = parseJsonObject(await llm.complete(JUDGE_SYSTEM, `OLD: ${oldText}\nNEW: ${newText}`)) as { relation?: string };
-  return out.relation === "duplicate" || out.relation === "contradicts" ? out.relation : "unrelated";
+/** One call for all neighbours: relation of NEW to each OLD rule, in order. */
+export async function judge(llm: LLM, newText: string, oldTexts: string[]): Promise<Relation[]> {
+  if (oldTexts.length === 0) return [];
+  const user = `${oldTexts.map((t, i) => `OLD ${i + 1}: ${t}`).join("\n")}\nNEW: ${newText}`;
+  const out = parseJsonObject(await llm.complete(JUDGE_SYSTEM, user)) as { relations?: unknown[] };
+  const rel = Array.isArray(out.relations) ? out.relations : [];
+  return oldTexts.map((_, i) => (rel[i] === "duplicate" || rel[i] === "contradicts" ? rel[i] : "unrelated"));
 }
 
 const TIMEOUT_MS = 120_000;
