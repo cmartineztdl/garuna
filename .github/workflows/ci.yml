@@ -13,3 +13,4 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
       - run: bun scripts/check-versions.ts
+      - run: bun scripts/build-npm.ts

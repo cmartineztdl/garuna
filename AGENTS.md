@@ -19,7 +19,8 @@ the doc in the same change and say so.
 - Bun workspaces monorepo under `packages/`: core, cli, adapter-claude,
   adapter-opencode, web, tui.
 - `bun install` · `bun run test` · `bun run typecheck` ·
-  `bun scripts/check-versions.ts`
+  `bun scripts/check-versions.ts` · `bun scripts/build-npm.ts` (the npm
+  package users install; it bundles everything and brings its own Bun)
 - Evals (in `packages/core`): `bun run eval:retrieval` (local, free) and
   `bun run eval:extraction --runs 3` (calls the extractor model: ask before
   running it).

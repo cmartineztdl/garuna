@@ -9,7 +9,7 @@ description: Version, build and publish garuna (npm packages, Claude Code plugin
 
 | Artifact | Source | Channel |
 |---|---|---|
-| `garuna` CLI and core | `packages/cli`, `packages/core` | npm (`bunx garuna …`) |
+| `garuna` npm package (CLI, core, web, TUI, both adapters bundled) | `bun scripts/build-npm.ts` → `dist/npm` | npm (`npm install -g garuna`, then `garuna setup`); brings Bun as a dependency |
 | Claude Code plugin | `packages/adapter-claude` | marketplace at repo root (`.claude-plugin/marketplace.json`, source `./packages/adapter-claude`) |
 | OpenCode plugin | `packages/adapter-opencode` (`@garuna/opencode`) | `garuna init --opencode` writes a single-file shim, or npm and `opencode.json` `"plugins"` |
 
@@ -17,9 +17,21 @@ All packages share **one version** (lockstep), and the plugin's `plugin.json`
 `version` and the marketplace entry must match it.
 `bun scripts/check-versions.ts` fails when they drift, and CI runs it.
 
-Not yet on npm. Packages import TypeScript sources through `workspace:*`.
-Before the first npm release, bundle the CLI (`bun build --target bun`) or
-publish every package with real version ranges.
+Not yet on npm. Only `dist/npm` is published; the workspace packages stay
+private sources. Before publishing, test the tarball as a user would, on a
+PATH without Bun and with sandboxed config dirs:
+
+```sh
+bun scripts/build-npm.ts && (cd dist/npm && npm pack --pack-destination $L)
+npm install -g --prefix $L/npm $L/garuna-*.tgz
+PATH=$L/npm/bin:/usr/bin:/bin:<dir with node, claude, opencode> \
+  GARUNA_CONFIG=$L/config.json GARUNA_STORE=$L/store CLAUDE_CONFIG_DIR=$L/claude XDG_CONFIG_HOME=$L/xdg \
+  garuna setup --yes
+```
+
+Set a non-default `server.port` in that config before testing hooks, or they
+will talk to the real server. Check the name is free on npm before the first
+publish.
 
 ## Dogfood locally (always before a release)
 

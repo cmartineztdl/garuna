@@ -16,6 +16,9 @@ export class LocalEmbedder implements Embedder {
   // biome-ignore lint: transformers.js pipeline type is loose
   private pipe: Promise<any> | null = null;
 
+  /** Download progress of the model files, 0–100 (only fires while the model is being fetched). */
+  onProgress?: (percent: number) => void;
+
   constructor(readonly modelId: string = DEFAULT_EMBEDDING_MODEL) {}
 
   async embed(texts: string[], kind: "query" | "passage"): Promise<Float32Array[]> {
@@ -24,7 +27,13 @@ export class LocalEmbedder implements Embedder {
       // Optional dependency: only required when the local embedder is used.
       const mod = "@huggingface/transformers";
       const { pipeline } = await import(mod);
-      return pipeline("feature-extraction", this.modelId, { dtype: "q8" });
+      return pipeline("feature-extraction", this.modelId, {
+        dtype: "q8",
+        // The weights file dominates; smaller files (config, tokenizer) report 100% at once.
+        progress_callback: (p: { status?: string; file?: string; progress?: number }) => {
+          if (p.status === "progress" && typeof p.progress === "number" && p.file?.endsWith(".onnx")) this.onProgress?.(p.progress);
+        },
+      });
     })();
     const pipe = await this.pipe;
     const prefix = this.modelId.includes("e5") ? `${kind}: ` : "";

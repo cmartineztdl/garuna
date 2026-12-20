@@ -41,37 +41,39 @@ wood, the materials things were kept in before paper: memory you can pick up
 and look at. That is the idea of the project too. What your agents remember is
 a folder of plain Markdown notes that you own, read and edit.
 
-## Requirements
-
-- [Bun](https://bun.sh) ≥ 1.3
-- An extractor for learning. The default is `claude -p` (your Claude Code
-  login); Anthropic API, Ollama and OpenAI-compatible are also supported.
-- The first run downloads the embedding model (`multilingual-e5-small`,
-  about 120 MB).
-
 ## Install
 
 ```sh
-git clone <this repo> garuna && cd garuna
-bun install
-ln -s "$PWD/packages/cli/src/index.ts" ~/.bun/bin/garuna   # or any directory on PATH
-garuna init                        # ~/.config/garuna/config.json + ~/.local/share/garuna
+npm install -g garuna
+garuna setup
 ```
 
-**Claude Code**: install the plugin from this repo's marketplace:
+`garuna setup` is a guided, repeatable setup. It creates your settings and
+notes folder, connects Claude Code and OpenCode if it finds them (asking
+first), downloads the embedding model (about 120 MB, once) and checks that
+everything works. Use `--yes` to accept every default.
 
-```
-/plugin marketplace add /path/to/garuna
-/plugin install garuna@garuna
-```
+You need Node 18 or later and npm. Garuna runs on [Bun](https://bun.sh), which
+npm installs with it, so there is nothing else to set up. The install is large
+(about 750 MB), mostly the model runtime.
 
-or, without plugins: `garuna init --claude`. This merges hooks into
-`~/.claude/settings.json` idempotently and keeps a backup.
+Learning needs a model to read finished sessions. The default is the `claude`
+command (your Claude Code login). Without it, set `extractor` in the settings
+file to the Anthropic API, Ollama or an OpenAI-compatible server.
 
-**OpenCode** (V2): `garuna init --opencode` installs
-`~/.config/opencode/plugins/garuna.ts`.
+> Not on npm yet. Until the first release, build the same package from this
+> repo: `bun install && bun scripts/build-npm.ts`, then
+> `(cd dist/npm && npm pack) && npm install -g dist/npm/garuna-*.tgz`.
 
-Then run `garuna doctor`.
+To disconnect an agent: `garuna uninstall --claude --opencode`. Your notes are
+kept. To connect by hand instead of through setup:
+
+- **Claude Code**: `garuna init --claude` merges hooks into
+  `~/.claude/settings.json` and keeps a backup. The repo also ships a plugin
+  (`/plugin marketplace add <repo>`, `/plugin install garuna@garuna`), which
+  adds a skill for "remember that…" requests.
+- **OpenCode** (V2): `garuna init --opencode` writes
+  `~/.config/opencode/plugins/garuna.ts`.
 
 ## Use
 
@@ -135,7 +137,10 @@ Extractor providers:
 ## Develop
 
 ```sh
+bun install
+bun packages/cli/src/index.ts doctor         # run the CLI from source
 bun run test && bun run typecheck
+bun scripts/build-npm.ts                     # the npm package, in dist/npm
 bun run --cwd packages/core eval:retrieval   # local, free
 bun run --cwd packages/core eval:extraction  # calls the extractor model
 ```
