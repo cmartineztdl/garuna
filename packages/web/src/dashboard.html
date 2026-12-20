@@ -153,6 +153,15 @@
   .linkbtn { font: inherit; font-size: 12px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
   .history { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 12px; color: var(--muted); }
   .history table { width: auto; }
+  .when { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .when summary { cursor: pointer; }
+  .when p { margin: 8px 0 4px; }
+  .when ul { margin: 4px 0 8px; padding-left: 18px; }
+  .when .try { display: flex; gap: 6px; }
+  .when .try input { flex: 1; min-width: 0; padding: 6px 8px; }
+  .verdict { margin-top: 6px; }
+  .verdict .yes { color: var(--accent); }
+  .verdict .no { color: var(--text); }
   h2 { font: 600 16px/1.3 var(--serif); letter-spacing: .02em; margin: 28px 0 10px; }
   h2:first-child { margin-top: 0; }
   h2 small { font: 12px system-ui, sans-serif; color: var(--muted); letter-spacing: 0; margin-left: 8px; }
@@ -377,6 +386,27 @@ function noteCard(n, score) {
         u ? ["injected ", h("b", {}, `${u.total}×`), ` · last ${ago(u.last)} `] : "never injected ",
         u ? h("button", { class: "linkbtn", onclick: () => { state.open[n.meta.id] = !state.open[n.meta.id]; history.hidden = !state.open[n.meta.id]; if (!history.hidden) loadHistory(); } }, "history") : null)
     : null;
+  // What makes this rule come up: its example prompts, and a box to try one.
+  const always = (n.meta.tags || []).includes("always");
+  const verdict = h("div", { class: "verdict", "aria-live": "polite" });
+  const tryIt = h("input", { type: "text", placeholder: "Try a prompt…", "aria-label": "Try a prompt against this rule" });
+  const runTry = async () => {
+    if (!tryIt.value.trim()) return;
+    try {
+      const { row } = await api("/api/why", { method: "POST", body: JSON.stringify({ prompt: tryIt.value, id: n.meta.id }) });
+      if (!row) return verdict.replaceChildren("Not matched to prompts.");
+      const parts = `meaning ${row.base.toFixed(1)}${row.bonus ? ` + ${row.bonus.toFixed(1)} for ${row.shared.length ? `words in common (${row.shared.map((w) => (w.length === 5 ? w + "…" : w)).join(", ")})` : "being a project rule"}` : ""}`;
+      verdict.replaceChildren(h("b", { class: row.chosen ? "yes" : "no" }, row.chosen ? "Would be added. " : row.pass ? "Reaches the bar, but another rule fits better. " : row.far ? "Would not be added: too far in meaning. " : "Would not be added. "),
+        `Scores ${row.total.toFixed(1)} of the ${row.need} needed: ${parts}.`);
+    } catch (e) { showError(e); }
+  };
+  tryIt.onkeydown = (e) => { if (e.key === "Enter") runTry(); };
+  const when = s !== "active" ? null : h("details", { class: "when", open: !!state.open["w:" + n.meta.id], ontoggle: (e) => { state.open["w:" + n.meta.id] = e.target.open; } },
+    h("summary", {}, "When it comes up"),
+    always ? h("p", {}, "At the start of every session (it has the tag \"always\"), not matched to prompts.")
+      : [h("p", {}, "When a prompt, or a command the agent is about to run, is much closer in meaning to this rule than ordinary requests are. It is compared with the rule text and with these example prompts:"),
+         (n.meta.examples || []).length ? h("ul", {}, n.meta.examples.map((x) => h("li", {}, x))) : h("p", {}, "(no example prompts yet)"),
+         h("div", { class: "try" }, tryIt, h("button", { class: "btn", onclick: runTry }, "Test")), verdict]);
   // A tidy proposal is one new rule that would replace existing ones: say so before the rule,
   // and list what it replaces one by one, so the card doesn't read as two unrelated things.
   const replaced = s === "inbox" ? (n.meta.supersedes || []).map((id) => state.notes.find((x) => x.meta.id === id)).filter(Boolean) : [];
@@ -407,6 +437,7 @@ function noteCard(n, score) {
       score != null ? h("span", { class: "score" }, `match ${score.toFixed(3)}`) : null,
       h("span", { title: n.meta.id, class: "score" }, n.meta.id.slice(-6)),
       actions),
+    when,
     history);
 }
 
@@ -911,7 +942,7 @@ document.getElementById("addForm").addEventListener("submit", async (ev) => {
   } catch (e) { showError(e); }
 });
 refresh();
-setInterval(() => { if (!document.hidden && !state.busy && !document.querySelector(".editor") && !document.activeElement?.matches("textarea, input, select")) refresh(); }, 10000);
+setInterval(() => { if (!document.hidden && !state.busy && !document.querySelector(".editor, .when[open]") && !document.activeElement?.matches("textarea, input, select")) refresh(); }, 10000);
 </script>
 </body>
 </html>

@@ -68,6 +68,11 @@ describe("server api", () => {
     const hits = (await (await call("/api/search", { method: "POST", body: JSON.stringify({ query: "bun test jest" }) })).json()).hits;
     expect(hits[0].id).toBe(created.meta.id);
 
+    const why = (await (await call("/api/why", { method: "POST", body: JSON.stringify({ prompt: "run unit tests with bun", id: created.meta.id }) })).json()).row;
+    expect(why.total).toBeCloseTo(why.base + why.bonus);
+    expect(why.shared.length).toBeGreaterThan(0);
+    expect((await call("/api/why", { method: "POST", body: JSON.stringify({ prompt: "x", id: "nope" }) })).status).toBe(404);
+
     const inj = await (await call("/api/inject", { method: "POST", body: JSON.stringify({ prompt: "run unit tests with bun", cwd: tempDir(), agent: "test" }) })).json();
     expect(inj.block).toContain("never jest");
 

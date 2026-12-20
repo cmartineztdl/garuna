@@ -25,6 +25,7 @@ import {
   type Status,
   type StoredNote,
   writeDefaultConfig,
+  contentStems,
   releaseModels,
 } from "@zure-garuna/core";
 
@@ -47,6 +48,7 @@ Memory
   edit <id>                                                       Open the note in $EDITOR
   context [--cwd DIR]                                             Show detected project and scopes
   preview <prompt> [--cwd DIR]                                    Show what would be injected for a prompt
+  why <prompt> [--cwd DIR]                                        Show how each of the closest rules scored for a prompt, and why
   examples                                                        Write example prompts on notes that have none (calls the extractor)
   stats [--days 30] [--json]                                      Usage: injections, learning, review, unused and ineffective notes
   usage [<id>]                                                    How often each note was injected (or one note's history)
@@ -476,6 +478,27 @@ async function main(argv: string[]): Promise<void> {
       const block = await g.inject({ prompt, cwd, agent: "preview" });
       out(block || "(nothing would be injected)");
       g.close();
+      return;
+    }
+
+    case "why": {
+      const prompt = pos.join(" ").trim() || fail("usage: garuna why <prompt>");
+      const g = Garuna.open({ llm: null });
+      const rows = await g.explain({ prompt, cwd });
+      g.close();
+      if (!rows.length) return out("(no rules apply in this directory)");
+      const r = g.config.retrieval;
+      const words = contentStems(prompt.slice(0, r.maxPromptChars)).size;
+      out(`A rule is given when its total reaches ${rows[0]!.need}. Total = meaning + bonus.`);
+      out("  meaning: how much closer the prompt is to the rule (or to one of its example prompts) than unrelated prompts are");
+      out(`  bonus:   words in common, plus ${r.projectBoost} for a project rule${r.lexShort && words > r.lexShort ? `; this prompt is long (${words} content words), so common words count for less` : ""}`);
+      out("");
+      for (const s of rows) {
+        const verdict = s.chosen ? "GIVEN " : s.pass ? "passed" : s.cos < r.minScore ? "far   " : "no    ";
+        out(`${verdict}  ${s.base.toFixed(1).padStart(5)} + ${s.bonus.toFixed(1)} = ${s.z.toFixed(1).padStart(4)}  ${s.id.slice(-6)}  ${s.body.replace(/\s+/g, " ").slice(0, 70)}`);
+        if (s.shared.length) out(`${" ".repeat(29)}in common: ${s.shared.map((w) => (w.length === 5 ? `${w}…` : w)).join(", ")}`);
+      }
+      if (rows.some((s) => s.pass && !s.chosen)) out(`\n"passed": reached the bar, but left out for scoring well below the best one or for being past the first ${r.topK}.`);
       return;
     }
 

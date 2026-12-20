@@ -129,6 +129,15 @@ export function createHandler(g: Garuna, token: string, port: number) {
         const hits = await g.search(body.query, { statuses: ["active", "inbox"], limit: 20 });
         return json({ hits: hits.map((h) => ({ id: h.note.id, score: h.score })) });
       }
+      // How one rule scores for a prompt: the dashboard's "try a prompt". Nothing is logged.
+      if (url.pathname === "/api/why" && req.method === "POST") {
+        if (typeof body.prompt !== "string" || !body.prompt.trim() || typeof body.id !== "string") return err(400, "prompt and id required");
+        const note = g.store.get(body.id);
+        if (!note) return err(404, "not found");
+        const row = await g.explainNote(body.prompt, note.meta.id);
+        const r = g.config.retrieval;
+        return json({ row: row && { cos: row.cos, base: row.base, bonus: row.bonus, shared: row.shared, total: row.z, need: row.need, pass: row.pass, chosen: row.chosen, far: row.cos < r.minScore } });
+      }
       if (url.pathname === "/api/events" && req.method === "GET") {
         return json({ events: readEvents(g.store.eventsPath, Math.min(Number(url.searchParams.get("limit") ?? 200), 2000)) });
       }
