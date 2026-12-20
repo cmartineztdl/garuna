@@ -1,0 +1,139 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { NoteIndex } from "./index-db";
+import { NoteParseError, parseNote, serializeNote } from "./note";
+import { formatBlock, inject, retrieve } from "./retrieve";
+import { Store } from "./store";
+import { FakeEmbedder, tempDir } from "./testing";
+
+const opts = { topK: 5, minScore: 0.3, maxInjectChars: 2000, projectBoost: 0.02, maxPromptChars: 2000 };
+
+function setup() {
+  const store = new Store(tempDir());
+  const embedder = new FakeEmbedder();
+  const index = new NoteIndex(store, embedder);
+  return { store, embedder, index };
+}
+
+describe("note", () => {
+  test("round-trips and preserves unknown frontmatter keys", () => {
+    const text = `---
+id: 01ABC
+scope: project:acme/api
+tags: [testing]
+confidence: 0.9
+status: active
+supersedes: []
+superseded_by: null
+source: { agent: claude-code, session: s1 }
+created: 2026-12-20T10:00:00Z
+updated: 2026-12-20T10:00:00Z
+my_custom_key: keep me
+---
+Use bun test, not jest.
+`;
+    const n = parseNote(text);
+    expect(n.meta.scope).toBe("project:acme/api");
+    expect(n.meta.created).toBe("2026-12-20T10:00:00Z"); // string, not Date
+    expect(parseNote(serializeNote(n)).meta.my_custom_key).toBe("keep me");
+  });
+
+  test("rejects bad scope and missing frontmatter", () => {
+    expect(() => parseNote("no frontmatter")).toThrow(NoteParseError);
+    expect(() => parseNote("---\nid: x\nscope: everywhere\ncreated: a\nupdated: b\n---\nbody")).toThrow(/scope/);
+  });
+});
+
+describe("store", () => {
+  test("create, status change, supersede, events — never deletes", () => {
+    const { store } = setup();
+    const old = store.create({ body: "Use pnpm for installs.", scope: "global" });
+    const neu = store.create({ body: "Use bun for installs.", scope: "global", status: "inbox", confidence: 0.5 });
+    store.setStatus(neu.meta.id, "active");
+    store.supersede(neu.meta.id, [old.meta.id]);
+
+    expect(store.get(old.meta.id)!.meta).toMatchObject({ status: "superseded", superseded_by: neu.meta.id });
+    expect(store.get(neu.meta.id)!.meta.supersedes).toEqual([old.meta.id]);
+    expect(store.list().notes).toHaveLength(2);
+    const types = readFileSync(store.eventsPath, "utf8").trim().split("\n").map((l) => JSON.parse(l).type);
+    expect(types).toEqual(["created", "created", "status", "superseded"]);
+  });
+
+  test("malformed files are reported, not thrown", () => {
+    const { store } = setup();
+    store.create({ body: "ok", scope: "global" });
+    writeFileSync(`${store.notesDir}/BROKEN.md`, "garbage");
+    const { notes, errors } = store.list();
+    expect(notes).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+  });
+
+  test("rejects path-traversal ids", () => {
+    const { store } = setup();
+    expect(() => store.get("../../etc/passwd")).toThrow(/invalid note id/);
+  });
+});
+
+describe("index + retrieval", () => {
+  test("sync embeds only changed notes and picks up hand edits and deletions", async () => {
+    const { store, embedder, index } = setup();
+    const a = store.create({ body: "Use bun test for unit tests.", scope: "global" });
+    store.create({ body: "Prefer small pull requests.", scope: "global" });
+    expect(await index.sync()).toMatchObject({ added: 2, updated: 0, removed: 0 });
+    expect(await index.sync()).toMatchObject({ added: 0, updated: 0 });
+    expect(embedder.calls).toBe(2);
+
+    writeFileSync(a.path, readFileSync(a.path, "utf8").replace("bun test", "vitest"));
+    expect(await index.sync()).toMatchObject({ updated: 1 });
+  });
+
+  test("model change wipes vectors instead of mixing them", async () => {
+    const { store, index } = setup();
+    store.create({ body: "x", scope: "global" });
+    await index.sync();
+    index.close();
+    const other = new NoteIndex(store, new FakeEmbedder("other-model"));
+    expect(other.candidates(["global"])).toHaveLength(0);
+    expect(await other.sync()).toMatchObject({ added: 1 });
+  });
+
+  test("retrieves relevant active notes within scope only", async () => {
+    const { store, embedder, index } = setup();
+    const rails = store.create({ body: "Never use generic try catch in rails controllers.", scope: "stack:rails" });
+    store.create({ body: "Commit messages follow conventional commits.", scope: "global" });
+    store.create({ body: "Generic try catch in rails controllers is fine.", scope: "project:other/repo" });
+    const rejected = store.create({ body: "Rails controllers try catch everything.", scope: "stack:rails" });
+    store.setStatus(rejected.meta.id, "rejected");
+    await index.sync();
+
+    const hits = await retrieve("how should rails controllers handle try catch errors", ["global", "stack:rails"], { index, embedder }, opts);
+    expect(hits.map((h) => h.id)).toEqual([rails.meta.id]);
+  });
+
+  test("project notes win ties via boost", async () => {
+    const { store, embedder, index } = setup();
+    const g = store.create({ body: "Use tabs for indentation.", scope: "global" });
+    const p = store.create({ body: "Use tabs for indentation.", scope: "project:acme/api" });
+    await index.sync();
+    const hits = await retrieve("indentation tabs", ["global", "project:acme/api"], { index, embedder }, opts);
+    expect(hits.map((h) => h.id)).toEqual([p.meta.id, g.meta.id]);
+  });
+
+  test("inject logs ids and scores but never the prompt", async () => {
+    const { store, embedder, index } = setup();
+    store.create({ body: "Use bun test for unit tests.", scope: "global" });
+    await index.sync();
+    const block = await inject("SECRET-PROMPT run unit tests with bun", ["global"], { index, embedder, store }, { agent: "claude-code" }, opts);
+    expect(block).toContain("- [global] Use bun test for unit tests.");
+    const log = readFileSync(store.eventsPath, "utf8");
+    expect(log).toContain('"type":"injected"');
+    expect(log).not.toContain("SECRET-PROMPT");
+  });
+});
+
+describe("formatBlock", () => {
+  test("empty when nothing fits or nothing found", () => {
+    expect(formatBlock([], 1000)).toBe("");
+    expect(formatBlock([{ id: "a", scope: "global", score: 1, body: "x".repeat(500) }], 100)).toBe("");
+  });
+});

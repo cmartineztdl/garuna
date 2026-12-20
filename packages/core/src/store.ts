@@ -1,0 +1,141 @@
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Note, type NoteMeta, NoteParseError, parseNote, serializeNote, type Status } from "./note";
+import { ulid } from "./ulid";
+
+export interface StoredNote extends Note {
+  path: string;
+  mtimeMs: number;
+  hash: string;
+}
+
+export interface StoreEvent {
+  type: string;
+  ts?: string;
+  [k: string]: unknown;
+}
+
+export interface NewNote {
+  body: string;
+  scope: string;
+  tags?: string[];
+  confidence?: number;
+  status?: Status;
+  source?: NoteMeta["source"];
+  supersedes?: string[];
+}
+
+/** Markdown notes on disk are the source of truth. */
+export class Store {
+  readonly notesDir: string;
+  readonly eventsPath: string;
+
+  constructor(readonly root: string) {
+    this.notesDir = join(root, "notes");
+    this.eventsPath = join(root, "events.jsonl");
+    mkdirSync(this.notesDir, { recursive: true });
+  }
+
+  pathFor(id: string): string {
+    if (!/^[0-9A-Za-z_-]+$/.test(id)) throw new Error(`invalid note id: ${id}`);
+    return join(this.notesDir, `${id}.md`);
+  }
+
+  /** Reads every note; malformed files are reported, never thrown. */
+  list(): { notes: StoredNote[]; errors: { path: string; error: string }[] } {
+    const notes: StoredNote[] = [];
+    const errors: { path: string; error: string }[] = [];
+    for (const f of readdirSync(this.notesDir)) {
+      if (!f.endsWith(".md")) continue;
+      const path = join(this.notesDir, f);
+      try {
+        notes.push(this.readPath(path));
+      } catch (e) {
+        if (e instanceof NoteParseError) errors.push({ path, error: e.message });
+        else throw e;
+      }
+    }
+    notes.sort((a, b) => a.meta.id.localeCompare(b.meta.id));
+    return { notes, errors };
+  }
+
+  get(id: string): StoredNote | null {
+    try {
+      return this.readPath(this.pathFor(id));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw e;
+    }
+  }
+
+  create(input: NewNote): StoredNote {
+    const now = new Date().toISOString();
+    const meta: NoteMeta = {
+      id: ulid(),
+      scope: input.scope,
+      tags: input.tags ?? [],
+      confidence: input.confidence ?? 1,
+      status: input.status ?? "active",
+      supersedes: input.supersedes ?? [],
+      superseded_by: null,
+      source: input.source ?? { agent: "manual", date: now.slice(0, 10) },
+      created: now,
+      updated: now,
+    };
+    const note = this.write({ meta, body: input.body });
+    this.log({ type: "created", id: meta.id, status: meta.status, scope: meta.scope });
+    return note;
+  }
+
+  /** Applies a change and bumps `updated`; unknown frontmatter keys survive. */
+  update(id: string, change: (n: Note) => Note | void): StoredNote {
+    const cur = this.get(id);
+    if (!cur) throw new Error(`note not found: ${id}`);
+    const draft: Note = { meta: structuredClone(cur.meta), body: cur.body };
+    const next = change(draft) ?? draft;
+    next.meta.updated = new Date().toISOString();
+    return this.write(next);
+  }
+
+  setStatus(id: string, status: Status, extra: Record<string, unknown> = {}): StoredNote {
+    const n = this.update(id, (n) => {
+      n.meta.status = status;
+    });
+    this.log({ type: "status", id, status, ...extra });
+    return n;
+  }
+
+  /** Marks `oldIds` superseded by `newId`. Never deletes. */
+  supersede(newId: string, oldIds: string[]): void {
+    for (const old of oldIds) {
+      this.update(old, (n) => {
+        n.meta.status = "superseded";
+        n.meta.superseded_by = newId;
+      });
+      this.log({ type: "superseded", id: old, by: newId });
+    }
+    this.update(newId, (n) => {
+      n.meta.supersedes = [...new Set([...n.meta.supersedes, ...oldIds])];
+    });
+  }
+
+  log(event: StoreEvent): void {
+    appendFileSync(this.eventsPath, JSON.stringify({ ts: new Date().toISOString(), ...event }) + "\n");
+  }
+
+  private write(note: Note): StoredNote {
+    const path = this.pathFor(note.meta.id);
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, serializeNote(note));
+    renameSync(tmp, path); // atomic on the same filesystem
+    return this.readPath(path);
+  }
+
+  private readPath(path: string): StoredNote {
+    const text = readFileSync(path, "utf8");
+    const note = parseNote(text);
+    const expected = path.slice(this.notesDir.length + 1, -3);
+    if (note.meta.id !== expected) throw new NoteParseError(`id ${note.meta.id} does not match filename ${expected}`);
+    return { ...note, path, mtimeMs: statSync(path).mtimeMs, hash: Bun.hash(text).toString(16) };
+  }
+}
