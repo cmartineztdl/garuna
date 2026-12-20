@@ -35,7 +35,7 @@ function sandbox(found: string[], answers: Record<string, boolean> = {}) {
     },
     doctor: async ({ skipModel }) => [`doctor skipModel=${skipModel}`],
   };
-  return { dir, io, lines, asked, warmed: () => warmed, settings: join(dir, "claude", "settings.json"), plugin: join(dir, "xdg", "opencode", "plugins", "garuna.ts") };
+  return { dir, io, lines, asked, warmed: () => warmed, settings: join(dir, "claude", "settings.json"), plugin: join(dir, "xdg", "opencode", "plugins", "zure-garuna.ts") };
 }
 
 test("connects the agents it finds, loads the model, and is safe to repeat", async () => {
@@ -64,7 +64,7 @@ test("asks only about agents that are installed, and respects a no", async () =>
 
 test("does not add hooks when the Claude Code plugin is already enabled", async () => {
   const s = sandbox(["garuna", "claude"]);
-  writeFileSync(s.settings, JSON.stringify({ enabledPlugins: { "garuna@garuna": true } }));
+  writeFileSync(s.settings, JSON.stringify({ enabledPlugins: { "zure-garuna@zure-garuna": true } }));
   await runSetup({ noModel: true }, s.io);
   expect(readFileSync(s.settings, "utf8")).not.toContain("garuna hook claude");
   expect(s.lines.join("\n")).toContain("already connected (plugin)");
@@ -74,6 +74,16 @@ test("fails clearly when garuna is not on PATH, and warns when no extractor is a
   const s = sandbox(["opencode"]);
   expect(await runSetup({ noModel: true }, s.io)).toBe(false);
   const text = s.lines.join("\n");
-  expect(text).toContain("npm install -g garuna");
+  expect(text).toContain("npm install -g zure-garuna");
   expect(text).toContain('set "extractor"');
+});
+
+test("replaces the OpenCode plugin file from before the rename, so it never loads twice", async () => {
+  const s = sandbox(["garuna", "opencode"]);
+  const legacy = join(s.plugin, "..", "garuna.ts");
+  mkdirSync(join(s.plugin, ".."), { recursive: true });
+  writeFileSync(legacy, "export { default } from '/old/plugin.ts';\n");
+  await runSetup({ noModel: true }, s.io);
+  expect(existsSync(legacy)).toBe(false);
+  expect(existsSync(s.plugin)).toBe(true);
 });

@@ -1,1 +1,1 @@
-# @garuna/tui — see ../../docs/DESIGN.md
+# @zure-garuna/tui — see ../../docs/DESIGN.md

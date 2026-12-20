@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { computeStats, ensureToken, Garuna, type Status, STATUSES, type StoredNote } from "@garuna/core";
+import { computeStats, ensureToken, Garuna, type Status, STATUSES, type StoredNote } from "@zure-garuna/core";
 
 const HTML_PATH = new URL("./dashboard.html", import.meta.url);
 const ICON_PATH = new URL("./garuna.svg", import.meta.url);

@@ -1,6 +1,6 @@
 ---
 name: memory-format
-description: garuna's memory note schema, scopes, lifecycle (active/inbox/superseded/rejected), on-disk layout, embedding index and retrieval/ranking rules. Use when touching packages/core store, schema, index or retrieval code, when writing or migrating notes, when changing how memories are selected for injection, or when the user asks how garuna stores or picks memories.
+description: Zure Garuna's memory note schema, scopes, lifecycle (active/inbox/superseded/rejected), on-disk layout, embedding index and retrieval/ranking rules. Use when touching packages/core store, schema, index or retrieval code, when writing or migrating notes, when changing how memories are selected for injection, or when the user asks how Zure Garuna stores or picks memories.
 ---
 
 # Memory format and retrieval

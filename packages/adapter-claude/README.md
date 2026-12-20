@@ -1,6 +1,6 @@
-# garuna — Claude Code plugin
+# Zure Garuna — Claude Code plugin
 
-Hooks that connect Claude Code to garuna's shared memory:
+Hooks that connect Claude Code to Zure Garuna's shared memory:
 
 - `SessionStart` loads always-on rules and starts the local server.
 - `UserPromptSubmit` injects relevant rules.
@@ -11,7 +11,7 @@ repository README.
 
 ```
 /plugin marketplace add <owner>/garuna
-/plugin install garuna@garuna
+/plugin install zure-garuna@zure-garuna
 ```
 
 Or in one step, on Claude Code 2.1.275 or later:

@@ -284,7 +284,7 @@ describe("stats and notice", () => {
     store.create({ body: "Manual rule.", scope: "global" });
     store.create({ body: "Learned rule.", scope: "global", source: { agent: "claude-code" } });
     store.create({ body: "Learned, unsure.", scope: "global", status: "inbox", source: { agent: "opencode" } });
-    expect(takeLearnedNotice(store)).toBe("garuna learned 2 rules since your last session: 1 active, 1 waiting for review (garuna inbox).");
+    expect(takeLearnedNotice(store)).toBe("Zure Garuna learned 2 rules since your last session: 1 active, 1 waiting for review (garuna inbox).");
     expect(takeLearnedNotice(store)).toBe("");
   });
 });

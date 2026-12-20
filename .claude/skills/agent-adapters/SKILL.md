@@ -1,6 +1,6 @@
 ---
 name: agent-adapters
-description: Reference for building garuna's agent adapters — Claude Code hooks and plugin packaging, OpenCode V2 plugins — and the event mapping between them (inject per prompt, learn at session end). Use when writing or changing packages/adapter-claude or packages/adapter-opencode, hooks.json, plugin manifests, the `garuna init` settings merge, or when the user asks how garuna plugs into Claude Code or OpenCode. Do not write hook/plugin APIs from memory; read the reference files here.
+description: Reference for building Zure Garuna's agent adapters — Claude Code hooks and plugin packaging, OpenCode V2 plugins — and the event mapping between them (inject per prompt, learn at session end). Use when writing or changing packages/adapter-claude or packages/adapter-opencode, hooks.json, plugin manifests, the `garuna init` settings merge, or when the user asks how Zure Garuna plugs into Claude Code or OpenCode. Do not write hook/plugin APIs from memory; read the reference files here.
 ---
 
 # Agent adapters
@@ -17,7 +17,7 @@ the wrong package.
 
 ## Event mapping
 
-| garuna step | Claude Code | OpenCode V2 |
+| Zure Garuna step | Claude Code | OpenCode V2 |
 |---|---|---|
 | Inject per prompt | `UserPromptSubmit` → local server `/api/inject` (800 ms), falling back to in-process → `hookSpecificOutput.additionalContext` | `session.hook("prompt")` retrieves into a per-session cache, then `session.hook("context")` pushes it onto `event.system` |
 | Always-on rules | `SessionStart` → `alwaysBlock` as additionalContext (also auto-starts `garuna serve`) | pushed in `context` on every request |
@@ -48,7 +48,7 @@ Details, payloads and caveats:
 ## Rules that apply to both adapters
 
 1. **Never break the agent.** Wrap everything, always exit 0 or return normally,
-   and log errors to the garuna log. A memory failure must never block a prompt.
+   and log errors to the Zure Garuna log. A memory failure must never block a prompt.
 2. **Latency budget.** Injection must finish within about 300 ms warm. Keep the
    embedding model warm (a long-lived local daemon or a cached ONNX session) and
    time out gracefully to "no memory" rather than make the user wait.

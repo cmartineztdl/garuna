@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
-  <title id="t">garuna: a brain of stone and wood</title>
+  <title id="t">Zure Garuna: a brain of stone and wood</title>
   <defs>
     <path id="hemi" d="M61 15C52 9 40 11 35 20C25 20 17 28 19 39C11 45 9 57 15 65C9 73 11 85 19 91C19 101 29 109 40 107C46 115 56 117 61 113Z"/>
     <clipPath id="clipL"><use href="#hemi"/></clipPath>

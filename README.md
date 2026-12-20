@@ -2,14 +2,14 @@
   <img src="packages/web/src/garuna.svg" width="128" alt="garuna icon: a brain, one half stone, one half wood">
 </p>
 
-<h1 align="center">Garuna</h1>
+<h1 align="center">Zure Garuna</h1>
 
 <p align="center">
   Shared, inspectable memory for coding agents.<br>
-  <em>Garuna</em> is Basque for “brain”.
+  <em>Zure garuna</em> is Basque for “your brain”.
 </p>
 
-garuna learns from the corrections you make to **Claude Code** and **OpenCode**,
+Zure Garuna learns from the corrections you make to **Claude Code** and **OpenCode**,
 stores each lesson as a plain Markdown note that you own, and injects only the
 relevant ones into each prompt. What you correct in one agent is remembered in
 the other, across all your projects.
@@ -30,12 +30,12 @@ agent: "bun add lodash — this repo uses bun, never npm."
   lessons, supersede history instead of deletion, and a CLI, web dashboard and
   TUI that show what was learned and what was injected where.
 - **Private by default.** Embeddings run locally. Secrets are redacted before
-  anything reaches the extractor. A per-directory denylist turns garuna off for
+  anything reaches the extractor. A per-directory denylist turns Zure Garuna off for
   sensitive repos. Your memories never live in this repo.
 
 ## The name
 
-*Garuna* means "brain" in Basque (Euskara), a language older than any of its
+*Zure garuna* means "your brain" in Basque (Euskara), a language older than any of its
 neighbours and related to none of them. The icon is a brain made of stone and
 wood, the materials things were kept in before paper: memory you can pick up
 and look at. That is the idea of the project too. What your agents remember is
@@ -44,16 +44,18 @@ a folder of plain Markdown notes that you own, read and edit.
 ## Install
 
 ```sh
-npm install -g garuna
+npm install -g zure-garuna
 garuna setup
 ```
+
+The command is `garuna`. To try it without a global install: `npx zure-garuna setup`.
 
 `garuna setup` is a guided, repeatable setup. It creates your settings and
 notes folder, connects Claude Code and OpenCode if it finds them (asking
 first), downloads the embedding model (about 120 MB, once) and checks that
 everything works. Use `--yes` to accept every default.
 
-You need Node 18 or later and npm. Garuna runs on [Bun](https://bun.sh), which
+You need Node 18 or later and npm. Zure Garuna runs on [Bun](https://bun.sh), which
 npm installs with it, so there is nothing else to set up. The install is large
 (about 750 MB), mostly the model runtime.
 
@@ -63,21 +65,21 @@ file to the Anthropic API, Ollama or an OpenAI-compatible server.
 
 > Not on npm yet. Until the first release, build the same package from this
 > repo: `bun install && bun scripts/build-npm.ts`, then
-> `(cd dist/npm && npm pack) && npm install -g dist/npm/garuna-*.tgz`.
+> `(cd dist/npm && npm pack) && npm install -g dist/npm/zure-garuna-*.tgz`.
 
 To disconnect an agent: `garuna uninstall --claude --opencode`. Your notes are
 kept. To connect by hand instead of through setup:
 
 - **Claude Code**: `garuna init --claude` merges hooks into
   `~/.claude/settings.json` and keeps a backup. The repo also ships a plugin
-  (`/plugin marketplace add <repo>`, `/plugin install garuna@garuna`), which
+  (`/plugin marketplace add <repo>`, `/plugin install zure-garuna@zure-garuna`), which
   adds a skill for "remember that…" requests.
 - **OpenCode** (V2): `garuna init --opencode` writes
   `~/.config/opencode/plugins/garuna.ts`.
 
 ## Use
 
-garuna works on its own once installed. To look at what it learned:
+Zure Garuna works on its own once installed. To look at what it learned:
 
 ```sh
 garuna ui                  # dashboard: inbox review, edit, search, injection activity

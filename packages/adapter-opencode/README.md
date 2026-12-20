@@ -1,1 +1,1 @@
-# @garuna/adapter-opencode — see ../../docs/DESIGN.md
+# @zure-garuna/adapter-opencode — see ../../docs/DESIGN.md

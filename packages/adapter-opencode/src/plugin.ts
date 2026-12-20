@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { callServer, finishSession, Garuna, isDenied, serverAlive, spawnDetached, staleSessions, toolSummary, trackSession, type Turn } from "@garuna/core";
+import { callServer, finishSession, Garuna, isDenied, serverAlive, spawnDetached, staleSessions, toolSummary, trackSession, type Turn } from "@zure-garuna/core";
 import { Plugin } from "@opencode/plugin";
 
 export const AGENT = "opencode";
@@ -86,7 +86,7 @@ function logError(g: Garuna | null, err: unknown) {
 }
 
 export default Plugin.define({
-  id: "garuna",
+  id: "zure-garuna",
   async setup(ctx) {
     if (process.env.GARUNA_SKIP === "1") return;
     let g: Garuna | null = null;

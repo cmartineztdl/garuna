@@ -32,13 +32,13 @@ cpSync(join(root, "LICENSE"), join(out, "LICENSE"));
 // The npm page can't reach files in the repo: point the icon at this package's own copy on unpkg,
 // and drop the note for people building from source before the first release.
 const readme = (await Bun.file(join(root, "README.md")).text())
-  .replace('src="packages/web/src/garuna.svg"', `src="https://unpkg.com/garuna@${cli.version}/garuna.svg"`)
+  .replace('src="packages/web/src/garuna.svg"', `src="https://unpkg.com/${cli.name}@${cli.version}/garuna.svg"`)
   .replace(/> Not on npm yet\.[\s\S]*?\n\n/, "");
 if (readme.includes("packages/web/src/garuna.svg") || readme.includes("Not on npm yet")) throw new Error("README rewrite for npm failed");
 writeFileSync(join(out, "README.md"), readme);
 cpSync(join(root, "packages/web/src/garuna.svg"), join(out, "garuna.svg"));
 
-// The launcher is plain Node so `npm install -g garuna` works without Bun on the machine.
+// The launcher is plain Node so `npm install -g zure-garuna` works without Bun on the machine.
 writeFileSync(
   join(out, "bin", "garuna.cjs"),
   `#!/usr/bin/env node
@@ -62,7 +62,7 @@ if (r.error) {
   // Hooks must never break the agent: stay quiet and succeed there.
   if (process.argv[2] === "hook") process.exit(0);
   console.error("garuna: could not start its runtime (Bun): " + r.error.message);
-  console.error("Reinstall with scripts enabled (npm install -g garuna), or install Bun: https://bun.sh");
+  console.error("Reinstall it (npm install -g zure-garuna), or install Bun: https://bun.sh");
   process.exit(1);
 }
 process.exit(r.status === null ? 1 : r.status);
@@ -78,7 +78,8 @@ writeFileSync(
       version: cli.version,
       description: cli.description,
       license: cli.license,
-      bin: { garuna: "bin/garuna.cjs" },
+      // `garuna` is the command; the package-named one makes `npx zure-garuna setup` work.
+      bin: { garuna: "bin/garuna.cjs", "zure-garuna": "bin/garuna.cjs" },
       files: ["bin", "dist", "garuna.svg", "README.md", "LICENSE"],
       engines: { node: ">=18" },
       dependencies: {

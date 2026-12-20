@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { handleHook, type HookEvent } from "@garuna/adapter-claude";
+import { handleHook, type HookEvent } from "@zure-garuna/adapter-claude";
 import {
   configPath,
   detectContext,
@@ -21,14 +21,14 @@ import {
   type Status,
   type StoredNote,
   writeDefaultConfig,
-} from "@garuna/core";
+} from "@zure-garuna/core";
 
-import { claudeStatus, installClaude, installOpencode, opencodePluginPath, uninstallClaude, uninstallOpencode } from "./agents";
+import { claudeStatus, installClaude, installOpencode, legacyOpencodePluginPath, opencodePluginPath, uninstallClaude, uninstallOpencode } from "./agents";
 import { runSetup, terminalIO } from "./setup";
 
 const VERSION = "0.1.0";
 
-const HELP = `◖◗ Garuna ${VERSION} — shared, inspectable memory for coding agents
+const HELP = `◖◗ Zure Garuna ${VERSION} — shared, inspectable memory for coding agents
 
 Usage: garuna <command> [options]
 
@@ -123,8 +123,15 @@ async function doctorLines(opts: { skipModel?: boolean } = {}): Promise<string[]
     const cs = claudeStatus();
     lines.push(`${cs === "none" ? "--  " : "ok  "} claude code   ${cs === "plugin" ? "plugin enabled" : cs === "settings" ? "hooks in settings.json" : "not connected (garuna setup)"}`);
     const oc = opencodePluginPath();
-    lines.push(`${existsSync(oc) ? "ok  " : "--  "} opencode      ${existsSync(oc) ? oc : "not connected (garuna setup)"}`);
-    lines.push(`${Bun.which("garuna") ? "ok  " : "FAIL"} PATH          ${Bun.which("garuna") ?? "garuna is not on PATH; hooks cannot run (npm install -g garuna)"}`);
+    const ocOld = legacyOpencodePluginPath();
+    lines.push(
+      existsSync(oc)
+        ? `ok   opencode      ${oc}`
+        : existsSync(ocOld)
+          ? `ok   opencode      ${ocOld} (name from before the rename; garuna setup updates it)`
+          : "--   opencode      not connected (garuna setup)",
+    );
+    lines.push(`${Bun.which("garuna") ? "ok  " : "FAIL"} PATH          ${Bun.which("garuna") ?? "garuna is not on PATH; hooks cannot run (npm install -g zure-garuna)"}`);
     lines.push(`ok   runtime       Bun ${Bun.version}`);
   } finally {
     g.close();
@@ -352,7 +359,7 @@ async function main(argv: string[]): Promise<void> {
     case "context": {
       const ctx = detectContext(cwd);
       const cfg = loadConfig();
-      const { isDenied } = await import("@garuna/core");
+      const { isDenied } = await import("@zure-garuna/core");
       out(`root      ${ctx.root}\nproject   ${ctx.project}\nlangs     ${ctx.langs.join(", ") || "-"}\nstacks    ${ctx.stacks.join(", ") || "-"}\nscopes    ${scopesFor(ctx).join(", ")}\ndenied    ${isDenied(cwd, cfg.privacy.denylist) ? "yes (no injection, no learning)" : "no"}`);
       return;
     }
@@ -382,7 +389,7 @@ async function main(argv: string[]): Promise<void> {
 
     case "serve":
     case "ui": {
-      const { serve } = await import("@garuna/web");
+      const { serve } = await import("@zure-garuna/web");
       const s = await serve({ port: o.port ? Number(o.port) : undefined, quiet: o.quiet });
       const cfg = loadConfig();
       const url = s?.url ?? `http://127.0.0.1:${o.port ?? cfg.server.port}/`;
@@ -395,7 +402,7 @@ async function main(argv: string[]): Promise<void> {
     }
 
     case "tui": {
-      const { runTui } = await import("@garuna/tui");
+      const { runTui } = await import("@zure-garuna/tui");
       await runTui();
       return;
     }

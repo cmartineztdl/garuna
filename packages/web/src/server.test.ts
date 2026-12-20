@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigSchema, Garuna } from "@garuna/core";
+import { ConfigSchema, Garuna } from "@zure-garuna/core";
 import { FakeEmbedder, tempDir } from "../../core/src/testing";
 import { createHandler } from "./server";
 

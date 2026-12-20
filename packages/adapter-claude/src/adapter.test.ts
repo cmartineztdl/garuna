@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigSchema, Garuna } from "@garuna/core";
+import { ConfigSchema, Garuna } from "@zure-garuna/core";
 import { FakeEmbedder, tempDir } from "../../core/src/testing";
 import { handleHook } from "./hooks";
 import { updateSettingsFile, withGaruna, withoutGaruna } from "./settings";
@@ -79,7 +79,7 @@ describe("hooks", () => {
 describe("session-start sweep", () => {
   test("records the session and spawns learning for an idle, unlearned one", async () => {
     const { writeFileSync, utimesSync } = await import("node:fs");
-    const { trackSession } = await import("@garuna/core");
+    const { trackSession } = await import("@zure-garuna/core");
     const config = ConfigSchema.parse({ storePath: tempDir() });
     const g = Garuna.open({ config, embedder: new FakeEmbedder(), llm: null });
     const dir = tempDir();
@@ -104,7 +104,7 @@ test("session-start shows the user what was learned, and gives the model the alw
   expect(await handleHook("session-start", { source: "startup", cwd: tempDir() }, deps)).toBe(""); // first run sets the marker
   g.store.create({ body: "Answer in Spanish.", scope: "global", tags: ["always"], source: { agent: "opencode" } });
   const out = JSON.parse(await handleHook("session-start", { source: "startup", cwd: tempDir() }, deps));
-  expect(out.systemMessage).toBe("garuna learned 1 rule since your last session: 1 active.");
+  expect(out.systemMessage).toBe("Zure Garuna learned 1 rule since your last session: 1 active.");
   expect(out.hookSpecificOutput).toMatchObject({ hookEventName: "SessionStart", additionalContext: expect.stringContaining("Answer in Spanish.") });
   // After compaction: rules again, no repeated notice.
   expect(JSON.parse(await handleHook("session-start", { source: "compact", cwd: tempDir() }, deps)).systemMessage).toBeUndefined();

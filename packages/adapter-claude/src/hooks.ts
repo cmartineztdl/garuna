@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { callServer, type Config, Garuna, isDenied, loadConfig, selfCommand, serverAlive, spawnDetached, staleSessions, takeLearnedNotice, trackSession } from "@garuna/core";
+import { callServer, type Config, Garuna, isDenied, loadConfig, selfCommand, serverAlive, spawnDetached, staleSessions, takeLearnedNotice, trackSession } from "@zure-garuna/core";
 
 /** Subset of Claude Code's hook stdin we rely on. Extra fields are ignored. */
 export interface HookInput {

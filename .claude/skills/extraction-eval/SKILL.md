@@ -1,6 +1,6 @@
 ---
 name: extraction-eval
-description: Tune and evaluate garuna's lesson extractor and retrieval thresholds against synthetic transcript fixtures. Use when changing the extraction prompt, adding an extractor provider, changing the auto-write confidence threshold, dedupe/conflict thresholds, topK/minScore, or the embedding model; or when the user says lessons are noisy, missing, or the wrong ones get injected.
+description: Tune and evaluate Zure Garuna's lesson extractor and retrieval thresholds against synthetic transcript fixtures. Use when changing the extraction prompt, adding an extractor provider, changing the auto-write confidence threshold, dedupe/conflict thresholds, topK/minScore, or the embedding model; or when the user says lessons are noisy, missing, or the wrong ones get injected.
 ---
 
 # Extraction and retrieval eval

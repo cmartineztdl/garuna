@@ -1,4 +1,4 @@
-import { Garuna, type Status, type StoredNote } from "@garuna/core";
+import { Garuna, type Status, type StoredNote } from "@zure-garuna/core";
 
 const TABS: Status[] = ["inbox", "active", "superseded", "rejected"];
 const ESC = "\x1b[";
@@ -48,7 +48,7 @@ export function renderScreen(state: TuiState, notes: StoredNote[], cols: number,
     const label = ` ${t[0]!.toUpperCase()}${t.slice(1)} (${notes.filter((n) => n.meta.status === t).length}) `;
     return i === state.tab ? c.onWood(label) : c.stone(label);
   }).join(" ");
-  const lines = [` ${MARK} ${c.bold("Garuna")}  ${tabs}`, ""];
+  const lines = [` ${MARK} ${c.bold("Zure Garuna")}  ${tabs}`, ""];
   const items = notes.filter((n) => n.meta.status === TABS[state.tab]);
   const width = Math.max(20, cols - 4);
 

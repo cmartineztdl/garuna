@@ -1,1 +1,1 @@
-# @garuna/core — see ../../docs/DESIGN.md
+# @zure-garuna/core — see ../../docs/DESIGN.md

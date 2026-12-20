@@ -1,5 +1,5 @@
 {
-  "name": "@garuna/adapter-claude",
+  "name": "@zure-garuna/adapter-claude",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,7 @@
     "src"
   ],
   "dependencies": {
-    "@garuna/core": "workspace:*"
+    "@zure-garuna/core": "workspace:*"
   },
   "scripts": {
     "test": "bun test",

@@ -10,17 +10,17 @@
       },
     },
     "packages/adapter-claude": {
-      "name": "@garuna/adapter-claude",
+      "name": "@zure-garuna/adapter-claude",
       "version": "0.1.0",
       "dependencies": {
-        "@garuna/core": "workspace:*",
+        "@zure-garuna/core": "workspace:*",
       },
     },
     "packages/adapter-opencode": {
-      "name": "@garuna/opencode",
+      "name": "@zure-garuna/opencode",
       "version": "0.1.0",
       "dependencies": {
-        "@garuna/core": "workspace:*",
+        "@zure-garuna/core": "workspace:*",
       },
       "devDependencies": {
         "@opencode/plugin": "^2.6.6",
@@ -30,22 +30,22 @@
       },
     },
     "packages/cli": {
-      "name": "garuna",
+      "name": "zure-garuna",
       "version": "0.1.0",
       "bin": {
         "garuna": "src/index.ts",
       },
       "dependencies": {
-        "@garuna/adapter-claude": "workspace:*",
-        "@garuna/core": "workspace:*",
-        "@garuna/opencode": "workspace:*",
-        "@garuna/tui": "workspace:*",
-        "@garuna/web": "workspace:*",
+        "@zure-garuna/adapter-claude": "workspace:*",
+        "@zure-garuna/core": "workspace:*",
+        "@zure-garuna/opencode": "workspace:*",
+        "@zure-garuna/tui": "workspace:*",
+        "@zure-garuna/web": "workspace:*",
       },
     },
     "packages/core": {
-      "name": "@garuna/core",
-      "version": "0.0.0",
+      "name": "@zure-garuna/core",
+      "version": "0.1.0",
       "dependencies": {
         "@anthropic-ai/sdk": "^1.23.0",
         "@huggingface/transformers": "^4.3.2",
@@ -58,17 +58,17 @@
       },
     },
     "packages/tui": {
-      "name": "@garuna/tui",
+      "name": "@zure-garuna/tui",
       "version": "0.1.0",
       "dependencies": {
-        "@garuna/core": "workspace:*",
+        "@zure-garuna/core": "workspace:*",
       },
     },
     "packages/web": {
-      "name": "@garuna/web",
+      "name": "@zure-garuna/web",
       "version": "0.1.0",
       "dependencies": {
-        "@garuna/core": "workspace:*",
+        "@zure-garuna/core": "workspace:*",
       },
     },
   },
@@ -134,16 +134,6 @@
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 
     "@gar/promise-retry": ["@gar/promise-retry@1.0.3", "", {}, "sha512-GmzA9ckNokPypTg10pgpeHNQe7ph+iIKKmhKu3Ob9ANkswreCx7R3cKmY781K8QK3AqVL3xVh9A42JvIAbkkSA=="],
-
-    "@garuna/adapter-claude": ["@garuna/adapter-claude@workspace:packages/adapter-claude"],
-
-    "@garuna/core": ["@garuna/core@workspace:packages/core"],
-
-    "@garuna/opencode": ["@garuna/opencode@workspace:packages/adapter-opencode"],
-
-    "@garuna/tui": ["@garuna/tui@workspace:packages/tui"],
-
-    "@garuna/web": ["@garuna/web@workspace:packages/web"],
 
     "@huggingface/jinja": ["@huggingface/jinja@0.5.13", "", {}, "sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ=="],
 
@@ -371,6 +361,16 @@
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.1.2", "", { "os": "win32", "cpu": "x64" }, "sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ=="],
 
+    "@zure-garuna/adapter-claude": ["@zure-garuna/adapter-claude@workspace:packages/adapter-claude"],
+
+    "@zure-garuna/core": ["@zure-garuna/core@workspace:packages/core"],
+
+    "@zure-garuna/opencode": ["@zure-garuna/opencode@workspace:packages/adapter-opencode"],
+
+    "@zure-garuna/tui": ["@zure-garuna/tui@workspace:packages/tui"],
+
+    "@zure-garuna/web": ["@zure-garuna/web@workspace:packages/web"],
+
     "abbrev": ["abbrev@4.0.0", "", {}, "sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA=="],
 
     "adm-zip": ["adm-zip@0.6.1", "", {}, "sha512-Xwrja8nx9e5o2N1my4DsKCeKpdrnACyr1wtbPxBDgGzKzKyE9kRtBFA8mWldI+RVlD7CBZNWY/wQ2+ydwOR6kQ=="],
@@ -454,8 +454,6 @@
     "formdata-polyfill": ["formdata-polyfill@4.0.10", "", { "dependencies": { "fetch-blob": "^3.1.2" } }, "sha512-buewHzMvYL29jdeQTVILecSaZKnt/RJWjoZCF5OW60Z67/GmSLBkOFM7qh1PI3zFNtJbaZL5eQu1vLfazOwj4g=="],
 
     "fs-minipass": ["fs-minipass@3.0.3", "", { "dependencies": { "minipass": "^7.0.3" } }, "sha512-XUBA9XClHbnJWSfBzjkm6RvPsyg3sryZt06BEQoXcF7EK/xpGaQYJgQKDJSUH5SGZ76Y7pFx1QBnXz09rU5Fbw=="],
-
-    "garuna": ["garuna@workspace:packages/cli"],
 
     "gaxios": ["gaxios@7.3.1", "", { "dependencies": { "extend": "^3.0.2", "https-proxy-agent": "^7.0.1", "node-fetch": "^3.3.2" } }, "sha512-kB3rzJV7d9juLZh8/56QTXCwQfxyhdOMdyYk1HdQKFtF8TJTDTZQJtixWIwXdE9Jji91mC41DUNpjleo4L4eAQ=="],
 
@@ -698,6 +696,8 @@
     "yaml": ["yaml@2.9.1", "", { "bin": { "yaml": "bin.mjs" } }, "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw=="],
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+
+    "zure-garuna": ["zure-garuna@workspace:packages/cli"],
 
     "@aws-crypto/sha256-browser/@smithy/util-utf8": ["@smithy/util-utf8@2.3.0", "", { "dependencies": { "@smithy/util-buffer-from": "^2.2.0", "tslib": "^2.6.2" } }, "sha512-R8Rdn8Hy72KKcebgLiv8jQcQkXoLMOGGv5uI1/k0l+snqkOzQ1R0ChUBCxWMlBsFMekWjq0wRudIweFs7sKT5A=="],
 

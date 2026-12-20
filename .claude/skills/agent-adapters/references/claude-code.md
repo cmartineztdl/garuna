@@ -14,7 +14,7 @@ Common fields: `session_id`, `transcript_path`, `cwd`, `hook_event_name`,
 `permission_mode`, plus others such as `prompt_id` and `effort`. Ignore fields
 you don't use, since the set grows.
 
-| Event | Extra fields that matter to garuna |
+| Event | Extra fields that matter to Zure Garuna |
 |---|---|
 | `SessionStart` | `source`: startup, resume, clear, compact or fork. Also usable as a matcher. |
 | `UserPromptSubmit` | `prompt` (pasted text already expanded) |
@@ -68,7 +68,7 @@ skills/<name>/SKILL.md          # optional: a "garuna" skill to search or record
 - `${CLAUDE_PLUGIN_ROOT}` is the install dir and changes on update.
   `${CLAUDE_PLUGIN_DATA}` (`~/.claude/plugins/data/<id>/`) is persistent. Both
   are also env vars in hook processes.
-- garuna's store is **not** `CLAUDE_PLUGIN_DATA`: it lives in the neutral
+- Zure Garuna's store is **not** `CLAUDE_PLUGIN_DATA`: it lives in the neutral
   store path so OpenCode can share it, and so it survives uninstall.
 - Prefer exec form (`"command"` plus `"args"`) so paths need no quoting.
 - A CLAUDE.md at the plugin root is **not** loaded.
@@ -83,24 +83,24 @@ or `{"source":"npm","package":"…"}`. Users install with:
 
 ```
 /plugin marketplace add <owner>/garuna
-/plugin install garuna@garuna
+/plugin install zure-garuna@zure-garuna
 ```
 
 ## Fallback: `garuna init --claude`
 
 Merge into `~/.claude/settings.json` under `hooks.<Event>[]`:
 
-- Idempotent: match existing garuna entries by command path.
+- Idempotent: match existing Zure Garuna entries by command path.
 - Never reorder or drop the user's entries.
 - Write atomically (temp file and rename) and back up first.
-- `garuna uninstall` removes only garuna's own entries.
+- `garuna uninstall` removes only Zure Garuna's own entries.
 
 ## `claude -p` as an extractor provider
 
 - Flags: `-p`, `--model haiku`, `--output-format json` (check `is_error`; the
   docs note `subtype` can be "success" even on API errors),
   `--json-schema`, `--max-turns 1`, `--no-session-persistence`.
-- **Recursion:** without `--bare`, `claude -p` runs project hooks, so garuna's
+- **Recursion:** without `--bare`, `claude -p` runs project hooks, so Zure Garuna's
   own hooks would fire again. Always set `GARUNA_SKIP=1` in the child's env, and
   have every hook entrypoint exit immediately when it's set.
 - `--bare` skips hooks, plugins, CLAUDE.md and memory, but needs

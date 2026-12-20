@@ -85,5 +85,5 @@ export function takeLearnedNotice(store: Store): string {
   const active = fresh.filter((n) => n.meta.status === "active").length;
   const waiting = fresh.filter((n) => n.meta.status === "inbox").length;
   const parts = [active && `${active} active`, waiting && `${waiting} waiting for review (garuna inbox)`].filter(Boolean);
-  return `garuna learned ${fresh.length} ${fresh.length === 1 ? "rule" : "rules"} since your last session: ${parts.join(", ")}.`;
+  return `Zure Garuna learned ${fresh.length} ${fresh.length === 1 ? "rule" : "rules"} since your last session: ${parts.join(", ")}.`;
 }

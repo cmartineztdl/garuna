@@ -1,6 +1,6 @@
-# garuna — design
+# Zure Garuna — design
 
-garuna is a shared, inspectable memory engine for coding agents. It learns from
+Zure Garuna is a shared, inspectable memory engine for coding agents. It learns from
 the corrections you make to Claude Code, OpenCode, and future agent CLIs, stores
 those lessons as plain Markdown that you own, and injects only the relevant
 ones into each prompt.
@@ -55,7 +55,7 @@ whenever a decision changes.
 | Visibility | Claude Code's SessionStart hook shows the user a one-line `systemMessage` when learning added notes since the last notice (once across agents). `garuna stats` and `/api/stats` summarise injections per prompt, never-injected notes, learning and review outcomes from `events.jsonl`. OpenCode has no verified user-facing channel yet. |
 | Block wording | Plain list in `<garuna-memory>`. A framing line ("rules this user taught you…") is available as `retrieval.framing` and off until `eval/adherence.ts` shows it helps. |
 | UIs | CLI, then the web dashboard (`garuna ui`), then the TUI (`garuna tui`). All three are implemented. |
-| Identity | *Garuna* is Basque for "brain". The icon (`packages/web/src/garuna.svg`) is a brain with a stone hemisphere and a wooden one. The UIs share its palette: stone grey for structure, oak for the accent and selection, moss for active rules; the terminal mark is `◖◗`. |
+| Identity | *Zure garuna* is Basque for "your brain". The npm package, the plugins and the repo are `zure-garuna`; the command stays `garuna` (the npm package also installs `zure-garuna`, so `npx zure-garuna setup` works), and so do the data paths, `GARUNA_*` variables, the `<garuna-memory>` block and the hook commands, so existing installs keep working. The icon (`packages/web/src/garuna.svg`) is a brain with a stone hemisphere and a wooden one. The UIs share its palette: stone grey for structure, oak for the accent and selection, moss for active rules; the terminal mark is `◖◗`. |
 | License | MIT. |
 
 ## Architecture

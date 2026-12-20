@@ -3,7 +3,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { configPath, loadConfig, LocalEmbedder, writeDefaultConfig } from "@garuna/core";
+import { configPath, loadConfig, LocalEmbedder, writeDefaultConfig } from "@zure-garuna/core";
 import { claudeStatus, installClaude, installOpencode } from "./agents";
 
 export interface SetupOptions {
@@ -53,7 +53,7 @@ export function terminalIO(opts: SetupOptions, doctor: SetupIO["doctor"]): Setup
 /** Returns false when something the user must fix is left (garuna not on PATH). */
 export async function runSetup(opts: SetupOptions, io: SetupIO): Promise<boolean> {
   const { out } = io;
-  out("◖◗ Garuna setup");
+  out("◖◗ Zure Garuna setup");
   out();
 
   // 1. Config and store
@@ -113,10 +113,10 @@ export async function runSetup(opts: SetupOptions, io: SetupIO): Promise<boolean
   out();
   if (!onPath) {
     out("One thing left: `garuna` is not on your PATH, and the agents call it by name.");
-    out("Install it globally (`npm install -g garuna`), then run `garuna setup` again.");
+    out("Install it globally (`npm install -g zure-garuna`), then run `garuna setup` again.");
     return false;
   }
-  out("Done. Work as usual: Garuna learns from your corrections after each session.");
+  out("Done. Work as usual: Zure Garuna learns from your corrections after each session.");
   out('Try it now:  garuna add "Use bun test, not jest." --scope project   then   garuna preview "run the tests"');
   out("Look in:     garuna inbox · garuna ui · garuna stats");
   return true;

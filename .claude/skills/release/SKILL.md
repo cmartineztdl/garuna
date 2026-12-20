@@ -1,6 +1,6 @@
 ---
 name: release
-description: Version, build and publish garuna (npm packages, Claude Code plugin + marketplace, OpenCode plugin) and dogfood it locally before releasing. Use when the user asks to release, publish, bump versions, cut a changelog, install garuna locally from the working tree, or test the plugins end-to-end on their own machine.
+description: Version, build and publish Zure Garuna (npm packages, Claude Code plugin + marketplace, OpenCode plugin) and dogfood it locally before releasing. Use when the user asks to release, publish, bump versions, cut a changelog, install Zure Garuna locally from the working tree, or test the plugins end-to-end on their own machine.
 ---
 
 # Release and dogfooding
@@ -9,9 +9,9 @@ description: Version, build and publish garuna (npm packages, Claude Code plugin
 
 | Artifact | Source | Channel |
 |---|---|---|
-| `garuna` npm package (CLI, core, web, TUI, both adapters bundled) | `bun scripts/build-npm.ts` → `dist/npm` | npm (`npm install -g garuna`, then `garuna setup`); brings Bun as a dependency |
+| `zure-garuna` npm package (CLI, core, web, TUI, both adapters bundled) | `bun scripts/build-npm.ts` → `dist/npm` | npm (`npm install -g zure-garuna`, then `garuna setup`); brings Bun as a dependency |
 | Claude Code plugin | `packages/adapter-claude` | marketplace at repo root (`.claude-plugin/marketplace.json`, source `./packages/adapter-claude`) |
-| OpenCode plugin | `packages/adapter-opencode` (`@garuna/opencode`) | `garuna init --opencode` writes a single-file shim, or npm and `opencode.json` `"plugins"` |
+| OpenCode plugin | `packages/adapter-opencode` (`@zure-garuna/opencode`) | `garuna init --opencode` writes a single-file shim, or npm and `opencode.json` `"plugins"` |
 
 All packages share **one version** (lockstep), and the plugin's `plugin.json`
 `version` and the marketplace entry must match it.
@@ -23,7 +23,7 @@ PATH without Bun and with sandboxed config dirs:
 
 ```sh
 bun scripts/build-npm.ts && (cd dist/npm && npm pack --pack-destination $L)
-npm install -g --prefix $L/npm $L/garuna-*.tgz
+npm install -g --prefix $L/npm $L/zure-garuna-*.tgz
 PATH=$L/npm/bin:/usr/bin:/bin:<dir with node, claude, opencode> \
   GARUNA_CONFIG=$L/config.json GARUNA_STORE=$L/store CLAUDE_CONFIG_DIR=$L/claude XDG_CONFIG_HOME=$L/xdg \
   garuna setup --yes
@@ -53,7 +53,7 @@ mkdir -p $L/proj/.opencode/plugins
 echo "export { default } from \"$PWD/packages/adapter-opencode/src/plugin.ts\";" > $L/proj/.opencode/plugins/garuna.ts
 (cd $L/proj && opencode --standalone run --archived "…")
 # Marketplace install without touching the real ~/.claude:
-CLAUDE_CONFIG_DIR=$L/claude-home claude plugin marketplace add "$PWD" && CLAUDE_CONFIG_DIR=$L/claude-home claude plugin install garuna@garuna
+CLAUDE_CONFIG_DIR=$L/claude-home claude plugin marketplace add "$PWD" && CLAUDE_CONFIG_DIR=$L/claude-home claude plugin install zure-garuna@zure-garuna
 ```
 
 Afterwards, stop only the `garuna serve` that the hooks started

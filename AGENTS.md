@@ -6,7 +6,7 @@ imports it. Edit here.
 
 ## What this is
 
-garuna is an open-source memory engine for coding agents. It learns lessons
+Zure Garuna is an open-source memory engine for coding agents. It learns lessons
 from your corrections, stores them as Markdown notes, and injects the relevant
 ones per prompt, across Claude Code and OpenCode. Read `docs/DESIGN.md` before
 changing behaviour. Decisions recorded there are settled; to change one, update
