@@ -1,0 +1,200 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ConfigSchema } from "./config";
+import { detectContext, scopesFor, slugFromRemote } from "./context";
+import { Garuna } from "./engine";
+import { type LLM, parseLessons } from "./extract";
+import { resolveScope } from "./learn";
+import { isDenied, redact } from "./privacy";
+import { FakeEmbedder, tempDir } from "./testing";
+import { parseClaudeTranscript, renderTranscript } from "./transcript";
+
+/** LLM double: first call returns `lessons`, later calls answer the judge. */
+class ScriptedLLM implements LLM {
+  readonly name = "scripted";
+  calls: { system: string; user: string }[] = [];
+  constructor(
+    private lessons: unknown[],
+    private relation: string = "unrelated",
+  ) {}
+  async complete(system: string, user: string) {
+    this.calls.push({ system, user });
+    if (system.includes("compare two rules")) return JSON.stringify({ relation: this.relation });
+    return "```json\n" + JSON.stringify({ lessons: this.lessons }) + "\n```";
+  }
+}
+
+function repo(remote?: string, files: Record<string, string> = {}) {
+  const root = tempDir();
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git", "config"), remote ? `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${remote}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n` : "[core]\n");
+  for (const [f, c] of Object.entries(files)) writeFileSync(join(root, f), c);
+  return root;
+}
+
+function engine(llm: LLM | null, over: Record<string, unknown> = {}) {
+  const config = ConfigSchema.parse({ storePath: tempDir(), learn: { minUserMessages: 1, conflictThreshold: 0.5 }, retrieval: { minScore: 0.3 }, ...over });
+  return Garuna.open({ config, embedder: new FakeEmbedder(), llm });
+}
+
+const turns = [
+  { role: "user" as const, text: "run the tests" },
+  { role: "assistant" as const, text: "Running jest…" },
+  { role: "user" as const, text: "no, we use bun test here, not jest" },
+];
+
+describe("context", () => {
+  test("slug from ssh and https remotes", () => {
+    expect(slugFromRemote("git@github.com:Acme/API.git")).toBe("acme/api");
+    expect(slugFromRemote("https://github.com/acme/api")).toBe("acme/api");
+    expect(slugFromRemote("https://gitlab.com/group/sub/repo.git")).toBe("sub/repo");
+  });
+
+  test("detects project, langs and stacks from a subdirectory", () => {
+    const root = repo("git@github.com:acme/api.git", {
+      "package.json": JSON.stringify({ dependencies: { react: "1" } }),
+      "tsconfig.json": "{}",
+      "bun.lock": "",
+    });
+    mkdirSync(join(root, "src"));
+    const ctx = detectContext(join(root, "src"));
+    expect(ctx).toMatchObject({ project: "acme/api", langs: ["typescript"], stacks: ["react", "bun"] });
+    expect(scopesFor(ctx)).toEqual(["global", "lang:typescript", "stack:react", "stack:bun", "project:acme/api"]);
+  });
+
+  test("falls back to directory name without a remote", () => {
+    const root = repo();
+    expect(detectContext(root).project).toBe(root.split("/").at(-1)!.toLowerCase());
+  });
+});
+
+describe("privacy", () => {
+  test("denylist by prefix and glob, not by sibling prefix", () => {
+    expect(isDenied("/work/sequra/api/src", ["/work/sequra"])).toBe(true);
+    expect(isDenied("/work/sequra-other", ["/work/sequra"])).toBe(false);
+    expect(isDenied("/work/clients/x/y", ["/work/clients/*"])).toBe(true);
+    expect(isDenied("/home/me/oss", ["/work/**"])).toBe(false);
+  });
+
+  test("redacts common secrets", () => {
+    const text = [
+      "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123",
+      "gh ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      "aws AKIAABCDEFGHIJKLMNOP",
+      "db postgres://admin:hunter2@db.internal:5432/x",
+      'password = "s3cretvalue"',
+      "tok aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dF3hJ5",
+    ].join("\n");
+    const out = redact(text);
+    for (const leak of ["sk-ant-api03", "ghp_", "AKIAABCD", "hunter2", "s3cretvalue", "aB3dE5gH7"]) expect(out).not.toContain(leak);
+    expect(redact("use bun test, not jest")).toBe("use bun test, not jest");
+  });
+});
+
+describe("transcript", () => {
+  test("keeps user/assistant text, drops tools, sidechains, reminders and garbage", () => {
+    const lines = [
+      { type: "user", message: { role: "user", content: "hola <system-reminder>secret ctx</system-reminder>" } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }, { type: "text", text: "ok" }, { type: "tool_use", name: "Bash" }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "huge output" }] } },
+      { type: "assistant", isSidechain: true, message: { role: "assistant", content: [{ type: "text", text: "subagent" }] } },
+      { type: "attachment", attachment: {} },
+    ].map((o) => JSON.stringify(o));
+    lines.push("{not json");
+    expect(parseClaudeTranscript(lines.join("\n"))).toEqual([
+      { role: "user", text: "hola" },
+      { role: "assistant", text: "ok" },
+    ]);
+  });
+
+  test("render keeps the most recent turns within budget", () => {
+    const out = renderTranscript([{ role: "user", text: "a".repeat(100) }, { role: "user", text: "latest" }], 50);
+    expect(out).toBe("USER: latest");
+  });
+});
+
+describe("extract parsing", () => {
+  test("tolerates fences and prose, drops invalid lessons", () => {
+    const out = parseLessons('Sure!\n{"lessons":[{"text":"Use bun test.","scope":"project","confidence":0.9},{"text":"x"}]}');
+    expect(out).toHaveLength(1);
+    expect(out[0]!.tags).toEqual([]);
+  });
+
+  test("scope resolution never trusts free-form scopes", () => {
+    const ctx = { root: "/", project: "acme/api", langs: [], stacks: [] };
+    expect(resolveScope("project", ctx)).toBe("project:acme/api");
+    expect(resolveScope("project:evil/other", ctx)).toBe("project:acme/api");
+    expect(resolveScope("lang:TypeScript", ctx)).toBe("lang:typescript");
+    expect(resolveScope("everywhere", ctx)).toBe("global");
+  });
+});
+
+describe("learn + inject end to end", () => {
+  test("confident lesson becomes active and is injected; low confidence goes to inbox", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const llm = new ScriptedLLM([
+      { text: "Use bun test, not jest, to run tests.", scope: "project", tags: ["testing"], confidence: 0.95 },
+      { text: "Prefer short commit messages.", scope: "global", confidence: 0.5 },
+    ]);
+    const g = engine(llm);
+    const res = await g.learn({ turns, cwd: root, agent: "claude-code", session: "s1" });
+    expect(res.lessons.map((l) => l.outcome.kind === "created" && l.outcome.status)).toEqual(["active", "inbox"]);
+
+    const block = await g.inject({ prompt: "how do I run the tests", cwd: root, agent: "opencode" });
+    expect(block).toContain("[project] Use bun test, not jest");
+    expect(block).not.toContain("commit messages"); // inbox is never injected
+
+    // Same rule in another project is not injected there.
+    const other = repo("git@github.com:acme/web.git");
+    expect(await g.inject({ prompt: "how do I run the tests", cwd: other, agent: "opencode" })).toBe("");
+  });
+
+  test("redacts before the transcript reaches the extractor", async () => {
+    const llm = new ScriptedLLM([]);
+    const g = engine(llm);
+    await g.learn({ turns: [{ role: "user", text: "deploy with token ghp_abcdefghijklmnopqrstuvwxyz0123456789" }], cwd: repo(), agent: "x" });
+    expect(llm.calls[0]!.user).not.toContain("ghp_");
+  });
+
+  test("near-duplicates are skipped", async () => {
+    const root = repo();
+    const lesson = { text: "Use bun test, not jest.", scope: "global", confidence: 0.95 };
+    const g = engine(new ScriptedLLM([lesson]));
+    await g.learn({ turns, cwd: root, agent: "a" });
+    const res = await g.learn({ turns, cwd: root, agent: "a" });
+    expect(res.lessons[0]!.outcome.kind).toBe("duplicate");
+    expect(g.store.list().notes).toHaveLength(1);
+  });
+
+  test("contradiction supersedes active note; inbox defers it until approval", async () => {
+    const root = repo();
+    const g = engine(new ScriptedLLM([{ text: "Use pnpm to install packages.", scope: "global", confidence: 0.95 }]));
+    const old = (await g.learn({ turns, cwd: root, agent: "a" })).lessons[0]!.outcome as { id: string };
+
+    const g2 = Garuna.open({ config: g.config, embedder: new FakeEmbedder(), llm: new ScriptedLLM([{ text: "Use bun to install packages.", scope: "global", confidence: 0.6 }], "contradicts") });
+    const neu = (await g2.learn({ turns, cwd: root, agent: "a" })).lessons[0]!.outcome as { id: string; status: string; supersedes: string[] };
+    expect(neu).toMatchObject({ status: "inbox", supersedes: [old.id] });
+    expect(g2.store.get(old.id)!.meta.status).toBe("active");
+
+    await g2.approve(neu.id);
+    expect(g2.store.get(old.id)!.meta).toMatchObject({ status: "superseded", superseded_by: neu.id });
+  });
+
+  test("denylisted directories neither learn nor inject", async () => {
+    const root = repo();
+    const llm = new ScriptedLLM([{ text: "x rule here", scope: "global", confidence: 1 }]);
+    const g = engine(llm, { privacy: { denylist: [root] } });
+    expect((await g.learn({ turns, cwd: root, agent: "a" })).skipped).toBe("denylisted directory");
+    expect(llm.calls).toHaveLength(0);
+    expect(await g.inject({ prompt: "x rule", cwd: root, agent: "a" })).toBe("");
+  });
+
+  test("too-short sessions are skipped without calling the extractor", async () => {
+    const llm = new ScriptedLLM([]);
+    const config = ConfigSchema.parse({ storePath: tempDir() });
+    const g = Garuna.open({ config, embedder: new FakeEmbedder(), llm });
+    expect((await g.learn({ turns: [{ role: "user", text: "hi" }], cwd: repo(), agent: "a" })).skipped).toMatch(/user messages/);
+    expect(llm.calls).toHaveLength(0);
+  });
+});

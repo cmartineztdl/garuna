@@ -1,0 +1,171 @@
+import { tmpdir } from "node:os";
+import { z } from "zod";
+import type { ProviderConfig } from "./config";
+
+export const EXTRACT_PROMPT_VERSION = "1";
+
+export const EXTRACT_SYSTEM = `You maintain a long-term memory of a software developer's preferences and corrections, learned from their sessions with AI coding agents.
+
+Read the session transcript and extract LESSONS: durable, reusable rules the agent should follow in future sessions.
+
+Extract ONLY when the USER:
+- corrected the agent ("no, use X", "don't do Y", "that's wrong because…"),
+- stated a preference or convention ("I prefer…", "always…", "never…", "in this repo we…"),
+- had to repeat the same instruction.
+
+Do NOT extract:
+- one-off fixes, bug details, or task-specific instructions that won't recur,
+- anything the assistant said or decided on its own,
+- facts about the code that the agent can read from the repo,
+- secrets, credentials, personal data, or customer data.
+
+Each lesson:
+- "text": one imperative, self-contained rule, max 3 sentences, understandable with no other context. Write it in the language the user used.
+- "scope": "global" if it is a personal preference that applies everywhere; "lang:<language>" or "stack:<framework>" if it is about a language/framework in general; "project" if it only applies to this repository.
+- "tags": 1-4 short lowercase topic tags.
+- "confidence": 0-1, how sure you are this is a durable rule the user wants remembered (explicit corrections ≥ 0.85; inferred preferences ≤ 0.7).
+
+Most sessions contain NO lessons. Returning {"lessons": []} is the correct, common answer.
+
+Respond with JSON only, no prose: {"lessons":[{"text":"…","scope":"…","tags":["…"],"confidence":0.0}]}`;
+
+export const JUDGE_SYSTEM = `You compare two rules from a developer's memory. Answer with JSON only: {"relation":"duplicate"|"contradicts"|"unrelated"}.
+- "duplicate": they say the same thing.
+- "contradicts": following NEW means not following OLD (NEW replaces OLD).
+- "unrelated": otherwise (including compatible or complementary rules).`;
+
+export const LessonSchema = z.object({
+  text: z.string().min(3).max(600),
+  scope: z.string(),
+  tags: z.array(z.string()).max(6).default([]),
+  confidence: z.number().min(0).max(1),
+});
+export type Lesson = z.infer<typeof LessonSchema>;
+
+export interface LLM {
+  readonly name: string;
+  complete(system: string, user: string): Promise<string>;
+}
+
+/** Extracts the first JSON object from model output (tolerates code fences / stray prose). */
+export function parseJsonObject(text: string): unknown {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1];
+  const src = fenced ?? text;
+  const start = src.indexOf("{");
+  const end = src.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("no JSON object in model output");
+  return JSON.parse(src.slice(start, end + 1));
+}
+
+export function parseLessons(text: string): Lesson[] {
+  const raw = parseJsonObject(text) as { lessons?: unknown[] };
+  if (!Array.isArray(raw?.lessons)) throw new Error("model output has no lessons array");
+  return raw.lessons.flatMap((l) => {
+    const r = LessonSchema.safeParse(l);
+    return r.success ? [r.data] : [];
+  });
+}
+
+export async function extractLessons(llm: LLM, transcript: string, ctx: { project: string; langs: string[]; stacks: string[] }): Promise<Lesson[]> {
+  const user = `Project: ${ctx.project}\nLanguages: ${ctx.langs.join(", ") || "unknown"}\nStacks: ${ctx.stacks.join(", ") || "none"}\n\n<transcript>\n${transcript}\n</transcript>`;
+  return parseLessons(await llm.complete(EXTRACT_SYSTEM, user));
+}
+
+export type Relation = "duplicate" | "contradicts" | "unrelated";
+
+export async function judge(llm: LLM, newText: string, oldText: string): Promise<Relation> {
+  const out = parseJsonObject(await llm.complete(JUDGE_SYSTEM, `OLD: ${oldText}\nNEW: ${newText}`)) as { relation?: string };
+  return out.relation === "duplicate" || out.relation === "contradicts" ? out.relation : "unrelated";
+}
+
+const TIMEOUT_MS = 120_000;
+
+async function postJson(url: string, body: unknown, headers: Record<string, string> = {}): Promise<any> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`${url} → HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  return res.json();
+}
+
+function requireEnv(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`missing env ${name}`);
+  return v;
+}
+
+export function createLLM(cfg: ProviderConfig): LLM | null {
+  switch (cfg.provider) {
+    case "none":
+      return null;
+    case "claude-cli":
+      return {
+        name: `claude-cli:${cfg.model}`,
+        async complete(system, user) {
+          const proc = Bun.spawn(
+            [
+              cfg.bin, "-p", "--model", cfg.model, "--output-format", "json",
+              "--no-session-persistence", "--system-prompt", system, "--tools", "",
+              "--disable-slash-commands", "--strict-mcp-config",
+            ],
+            // Neutral cwd so no project hooks/MCP load; GARUNA_SKIP stops our own hooks re-firing.
+            { cwd: tmpdir(), stdin: new TextEncoder().encode(user), stdout: "pipe", stderr: "pipe", env: { ...process.env, GARUNA_SKIP: "1" } },
+          );
+          const timer = setTimeout(() => proc.kill(), TIMEOUT_MS);
+          const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+          clearTimeout(timer);
+          if (code !== 0) throw new Error(`claude -p exited ${code}: ${err.slice(0, 300)}`);
+          const res = JSON.parse(out) as { is_error?: boolean; result?: string };
+          if (res.is_error || typeof res.result !== "string") throw new Error(`claude -p error: ${out.slice(0, 300)}`);
+          return res.result;
+        },
+      };
+    case "anthropic":
+      return {
+        name: `anthropic:${cfg.model}`,
+        async complete(system, user) {
+          const { default: Anthropic } = await import("@anthropic-ai/sdk");
+          // Explicit key env if set; otherwise the SDK resolves ANTHROPIC_API_KEY / AUTH_TOKEN / `ant auth login`.
+          const apiKey = process.env[cfg.apiKeyEnv];
+          const client = new Anthropic({ ...(apiKey ? { apiKey } : {}), ...(cfg.baseUrl ? { baseURL: cfg.baseUrl } : {}), timeout: TIMEOUT_MS });
+          const res = await client.messages.create({
+            model: cfg.model,
+            max_tokens: 16000,
+            output_config: { effort: "low" }, // short structured extraction
+            system,
+            messages: [{ role: "user", content: user }],
+          });
+          if (res.stop_reason === "refusal") throw new Error("anthropic: request refused");
+          return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+        },
+      };
+    case "ollama":
+      return {
+        name: `ollama:${cfg.model}`,
+        async complete(system, user) {
+          const r = await postJson(`${cfg.baseUrl}/api/chat`, {
+            model: cfg.model,
+            stream: false,
+            format: "json",
+            messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          });
+          return r.message?.content ?? "";
+        },
+      };
+    case "openai-compatible":
+      return {
+        name: `openai:${cfg.model}`,
+        async complete(system, user) {
+          const r = await postJson(
+            `${cfg.baseUrl.replace(/\/$/, "")}/chat/completions`,
+            { model: cfg.model, messages: [{ role: "system", content: system }, { role: "user", content: user }] },
+            { authorization: `Bearer ${requireEnv(cfg.apiKeyEnv)}` },
+          );
+          return r.choices?.[0]?.message?.content ?? "";
+        },
+      };
+  }
+}
