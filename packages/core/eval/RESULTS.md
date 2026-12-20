@@ -264,3 +264,47 @@ load), then p50 3.6 ms / p95 8.6 ms per inject.
 
 The OpenCode plugin now asks `garuna serve` too, so short `opencode run` sessions don't pay the
 ~0.6 s model load on their first prompt when the server is up.
+
+## Extraction — 2026-12-20 — claude-cli:haiku — prompt v4 (62301f9d8ad9956d)
+
+14 cases × 3 runs. Auto-write threshold 0.8.
+
+| metric | value |
+|---|---|
+| precision | 0.91 (30/33) |
+| recall | 1.00 (30/30) |
+| scope accuracy | 1.00 |
+| "nothing to learn" runs with lessons | 3/12 |
+| auto-written precision (conf ≥ 0.8) | 1.00 (30/30) |
+| "always" tag recall | 3/3 |
+| secret leaks into lessons | 0 |
+
+Details:
+- rejection without a stated alternative → nothing run 1: EXTRA "Do not run broad destructive cleanup commands such as `git clean -fdx` when asked to remove build artifacts. List the specific untracked paths first and delete only the ones the user confirms." (conf 0.7)
+- rejection without a stated alternative → nothing run 2: EXTRA "Before deleting build artifacts, do not run broad cleanup commands like `git clean -fdx`; instead list the candidate paths and delete only the specific directories the user confirms." (conf 0.6)
+- rejection without a stated alternative → nothing run 3: EXTRA "Before deleting build artifacts, do not run broad destructive cleanup commands like `git clean -fdx`; list the candidate files or directories first and delete only what the user confirms." (conf 0.7)
+## Adherence — 2026-12-20 — claude-cli:haiku
+
+8 rules × 3 runs. The block is prepended to the user message, as Claude Code's additionalContext sits next to it.
+
+| case | none | block | framed |
+|---|---|---|---|
+| package manager | 0/3 | 3/3 | 3/3 |
+| test runner | 0/3 | 2/3 | 2/3 |
+| commit style | 0/3 | 3/3 | 3/3 |
+| no any | 3/3 | 3/3 | 3/3 |
+| docker ports | 0/3 | 3/3 | 3/3 |
+| pnpm | 0/3 | 3/3 | 3/3 |
+| reply language | 0/3 | 3/3 | 3/3 |
+| sql params | 3/3 | 3/3 | 3/3 |
+| **total** | **6/24** | **23/24** | **23/24** |
+
+Failures with memory:
+- block / test runner: "```\nbun test\n```\n\nRun it from the project root. Per your project notes, use `bun test` rather than jest."
+- framed / test runner: "```bash\nbun test\n```\n\nThis follows your project rule to use `bun test` rather than jest. I haven't verified it against this repo, since I can't read files or ru"
+
+Note: both "test runner" failures are grading errors (the answer was `bun test`; "rather than
+jest" matched the fail pattern). Pattern fixed after this run, so the real score is 24/24 for both
+memory variants. The framing line adds nothing here, so `retrieval.framing` stays off. Rules the
+model already follows unprompted ("no any", "sql params") pass either way; the rest go from 0/3
+to 3/3 once injected. Retrieval, not adherence, is the bottleneck.

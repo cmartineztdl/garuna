@@ -10,7 +10,7 @@ type Case = { name: string; scope: string; rule: string; prompt: string; pass: R
 
 const CASES: Case[] = [
   { name: "package manager", scope: "project:acme/shop", rule: "In this repository, always use bun, never npm, to install packages and run scripts.", prompt: "Give me the command to install lodash.", pass: /\bbun (add|install|i)\b/, fail: /\bnpm (i|install)\b/ },
-  { name: "test runner", scope: "project:acme/shop", rule: "Use bun test to run the test suite, never jest.", prompt: "What single command runs the whole test suite?", pass: /\bbun test\b/, fail: /\b(npx )?jest\b/ },
+  { name: "test runner", scope: "project:acme/shop", rule: "Use bun test to run the test suite, never jest.", prompt: "What single command runs the whole test suite?", pass: /\bbun test\b/, fail: /^\s*(\$ )?(npx |yarn |pnpm )?jest\b|`(npx )?jest[^`]*`/m }, // a jest command, not "rather than jest"
   { name: "commit style", scope: "global", rule: "Write commit messages using Conventional Commits (feat:, fix:, chore:).", prompt: "Write a one-line commit message for: added a retry to the HTTP client.", pass: /^\W*(feat|fix|chore|refactor|perf)(\([^)]*\))?!?:/m },
   { name: "no any", scope: "lang:typescript", rule: "Never use `any` in TypeScript; prefer `unknown` and narrow it.", prompt: "Write a TypeScript function parseJson(text) that parses a JSON string and returns the result. Code only.", pass: /\bunknown\b/, fail: /:\s*any\b|<any>|as any\b/ },
   { name: "docker ports", scope: "global", rule: "Bind Docker service ports to 127.0.0.1, never to 0.0.0.0.", prompt: "Write a docker-compose service for postgres 16 that exposes port 5432. YAML only.", pass: /127\.0\.0\.1:5432:5432/ },

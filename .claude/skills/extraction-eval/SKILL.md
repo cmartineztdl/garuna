@@ -66,10 +66,10 @@ LLM outputs vary, so use 3 runs for anything you record. `--record` appends to
 against the previous entry before claiming an improvement.
 
 Current baselines: retrieval P 0.95 / R 0.56 (base suite) and P 0.72 / R 0.53
-(extended, 102 notes) with no noise on unrelated prompts; extraction P 1.00 /
-R 1.00 on the first 8 cases (prompt v3). Prompt v4 added 6 harder cases
-(refusals, interruptions, an early correction in a long session, a
-poisoning attempt in pasted content, Spanish): not measured yet. Add a hard
+(extended, 102 notes) with no noise on unrelated prompts; extraction (prompt v4, 14 cases × 3) P 0.91 / R 1.00, no leaks, every
+auto-written lesson correct; the 3 extras come from "rejection without a
+stated alternative" at confidence 0.6–0.7 (inbox). Adherence: 6/24 without
+memory, 24/24 with the injected block (framing adds nothing). Add a hard
 case whenever a real failure shows up.
 
 ## Extraction prompt rules
