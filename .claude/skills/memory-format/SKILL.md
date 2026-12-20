@@ -111,7 +111,9 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
   `(cos − mean) / sd`, where mean and sd come from that vector's cosines on
   `BACKGROUND_PROMPTS` (stored in the index as `cal`). Take the best vector, add
   `lexWeight` (1.0) × shared content-word stems (max 2) and `projectBoost`
-  (0.25). Keep notes with best cosine ≥ `minScore`, score ≥ `calMin` (4.0) and
+  (0.25). In a prompt with more than `lexShort` (8) content words the word
+  bonus is multiplied by `lexShort / words`. `explain()` / `garuna why <prompt>`
+  return the same scores with their parts. Keep notes with best cosine ≥ `minScore`, score ≥ `calMin` (4.0) and
   within `relMargin` (0.5) of the top note; at most `topK` (3).
 - A prompt with ≤ `followupMaxWords` content words that finds nothing on its
   own is retried as `previous prompt + prompt` (the session's previous prompt
@@ -142,7 +144,7 @@ Defaults live in code (`DEFAULT_RETRIEVAL` in `retrieve.ts`, `ConfigSchema`
 in `config.ts`) and were tuned by `extraction-eval`:
 
 - `storePath`, `embedding.model`
-- `retrieval.{scoring, calMin, relMargin, topK, minScore, zMin, lexWeight, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars, followupMaxWords}`
+- `retrieval.{scoring, calMin, relMargin, topK, minScore, zMin, lexWeight, lexShort, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars, followupMaxWords}`
 - `learn.{language, enabled, autoWriteThreshold, reviewBroad, dedupeThreshold, conflictThreshold, judgeTopK, examples.{enabled, languages, backfillPerRun}, minUserMessages, maxTranscriptChars, maxWindows}`
 - `extractor`
 - `privacy.{denylist, redact}`

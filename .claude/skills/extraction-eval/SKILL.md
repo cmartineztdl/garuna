@@ -45,7 +45,7 @@ Cover at least:
 
 In `packages/core`:
 
-- `bun run eval:retrieval [--suite base|extended|both] [--scoring pool|calibrated] [--no-examples] [--no-followup] [--unrelated-prev] [--record]`
+- `bun run eval:retrieval [--suite base|extended|both|actions|all] [--scoring pool|calibrated] [--lex-short <words>] [--no-examples] [--no-followup] [--unrelated-prev] [--record]`
   runs locally for free. It drives the real Store → NoteIndex → `retrieve()`
   path, sweeps the threshold, reports per-category results on the extended
   suite and flags example prompts that nearly copy a test prompt.
@@ -65,15 +65,15 @@ LLM outputs vary, so use 3 runs for anything you record. `--record` appends to
 `eval/RESULTS.md` (date, provider, prompt version and hash, metrics). Compare
 against the previous entry before claiming an improvement.
 
-Current baselines: retrieval P 0.95 / R 0.56 (base suite) and P 0.72 / R 0.53
-(extended, 102 notes) with no noise on unrelated prompts; tool calls
+Current baselines: retrieval P 0.95 / R 0.56 (base suite) and P 0.70 / R 0.53
+(extended, 102 notes, 71 prompts) with 1 noisy prompt of 22 that need nothing
+(a long conversational one); tool calls
 (`--suite actions`, 36 calls, 103 notes, `DEFAULT_ACTION_RETRIEVAL`) P 0.65 /
-R 0.57 with no noise on the 18 routine calls. Prompt v6 (discoveries,
-approval, expiry, one rule language; 19 cases, which also report whether
-discoveries are marked, temporary rules get an expiry and rules from Spanish
-sessions come out in `learn.language`) has **no recorded run yet**: run it before
-relying on it. Extraction (prompt v4, 14 cases × 3) P 0.91 / R 1.00, no leaks, every
-auto-written lesson correct; the 3 extras come from "rejection without a
+R 0.57 with no noise on the 18 routine calls. Extraction (prompt v6, 19 cases × 3, which
+also report whether discoveries are marked, temporary rules get an expiry and
+rules from Spanish sessions come out in `learn.language`): P 0.91 / R 1.00, no
+leaks, 36 of 37 auto-written lessons correct, discoveries 3/3, expiry 3/3,
+language 6/6. Prompt v4 (14 cases × 3) scored the same P and R; the 3 extras come from "rejection without a
 stated alternative" at confidence 0.6–0.7 (inbox). Adherence: 6/24 without
 memory, 24/24 with the injected block (framing adds nothing). Add a hard
 case whenever a real failure shows up.

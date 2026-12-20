@@ -36,7 +36,7 @@ whenever a decision changes.
 | Store | One Markdown note per lesson in `~/.local/share/garuna/notes/`. Configurable, and can point into an Obsidian vault. Status lives in frontmatter, so notes never move. |
 | Config | `~/.config/garuna/config.json` (never stored in a repo), with `GARUNA_CONFIG` and `GARUNA_STORE` overrides. |
 | Embeddings | Local, in-process `Xenova/multilingual-e5-small` (q8, 384-dim, about 120 MB). Notes and prompts use the symmetric `query:` prefix (measured better). The SQLite index can be rebuilt from the notes. |
-| Retrieval | **Per-note calibration**: each vector's cosine is compared with its own mean and spread on a fixed set of generic prompts (`background.ts`), plus 1.0 per shared content word (max 2) and 0.25 for project rules. A note passes at 4.0 and only if it is within 0.5 of the best note; at most 3. Independent of store size, unlike the earlier pool z-score, which injected into 8 of 12 unrelated prompts at 100 notes. Pool scoring remains as `retrieval.scoring: "pool"`. Tuned by `eval/retrieval.ts`; see RESULTS.md. |
+| Retrieval | **Per-note calibration**: each vector's cosine is compared with its own mean and spread on a fixed set of generic prompts (`background.ts`), plus 1.0 per shared content word (max 2) and 0.25 for project rules. The word bonus fades in long prompts (× 8 / content words, once past 8): a long message shares an ordinary word with almost any rule, and one such word used to carry weak matches over the line (13 rules injected in a real 22-prompt session, 2 after). `garuna why <prompt>` prints each close rule's score and what it was made of. A note passes at 4.0 and only if it is within 0.5 of the best note; at most 3. Independent of store size, unlike the earlier pool z-score, which injected into 8 of 12 unrelated prompts at 100 notes. Pool scoring remains as `retrieval.scoring: "pool"`. Tuned by `eval/retrieval.ts`; see RESULTS.md. |
 | Example prompts | Each note carries 4 generated prompts it should answer (`examples` in frontmatter, editable), matched like the rule text. Written by the extractor model in the detached learn run, for new notes and as a backfill of up to 20 older notes per run; `garuna examples` fills the rest. Largest single recall gain. |
 | Memory at action time | A rule matters most when it applies, and the prompt often doesn't mention it ("tell the team we shipped" → a Slack message). In Claude Code a `PreToolUse` hook on shell commands and MCP tools (`^(Bash|mcp__.*)$`) matches the call against the notes like a prompt: the agent's one-line description of a command (the raw command as a fallback), or an MCP tool's name plus the text it carries. Stricter thresholds than prompts (`actions.calMin` 5, `actions.lexWeight` 0.5), because most calls are routine: silent on 18 of 18 routine calls in the eval, right rule for 57%. The rule arrives as `additionalContext` next to the tool's result, with no permission decision. Calls that can't be taken back (`actions.hold`, by default MCP tools that send, post, publish, reply or schedule) are **denied once** with the rule as the reason, so the agent sees it before acting; the same note never holds twice in a session. Only the warm server is asked (500 ms), never a cold process. Only calls that got a note are logged. OpenCode: not yet. |
 | Follow-ups | A short prompt (≤ 3 content words) that finds nothing on its own is retried with the session's previous prompt, held in memory only. In Claude Code a note is not injected twice in a session (the conversation keeps it); the list resets after compaction or /clear. |
@@ -104,8 +104,12 @@ logs/garuna.log     hook and plugin errors (hooks never fail the agent)
   prompt thresholds it was 6 noisy calls of 18.
 - Extraction (8 synthetic sessions × 3 runs, `claude-cli:haiku`, prompt v3):
   P 1.00 / R 1.00, no noise on "nothing to learn" sessions, and no secret
-  leaks. Prompt v6 (discoveries, approval, expiry, one rule language; 19 cases) has not been
-  measured yet.
+  leaks. Prompt v6 (discoveries, approval, expiry, one rule language; 19 cases × 3):
+  P 0.91 / R 1.00, auto-written lessons 36 of 37 correct, no leaks; discoveries marked 3/3,
+  temporary rules given an expiry 3/3, rules from Spanish sessions written in English 6/6.
+  3 of 18 "nothing to learn" runs produced a lesson, all from the one case where the user
+  rejects an action without saying what to do instead (confidence 0.6–0.7, so they go to
+  the inbox).
 - Live: verified in Claude Code (plugin) and OpenCode 2.5.1, including a
   lesson learned in Claude and injected in OpenCode. Action-time memory
   verified in Claude Code in both forms: context next to the result, and a

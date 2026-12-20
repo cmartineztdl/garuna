@@ -15,6 +15,8 @@ entries come from the Conventional Commits since the previous tag.
   wait once, with the rule as the reason (`actions.hold`).
 - Learning during a session: every 20 minutes and before compaction, not only
   at the end.
+- `garuna why <prompt>`: how each of the closest rules scored for a prompt
+  and what the score was made of.
 - `garuna history`: learn from past Claude Code sessions; lessons go to the
   inbox.
 - Learns more than corrections (extraction prompt v6): explicit approval,
@@ -39,6 +41,13 @@ entries come from the Conventional Commits since the previous tag.
   The sections moved into a fixed top bar; superseded, rejected and archived
   notes are one Retired view, where a replacement can be undone as a whole.
 - New `archived` status (`garuna archive <id>`).
+
+### Fixes
+
+- Long messages no longer pull in rules over one ordinary shared word: the
+  bonus for words in common fades once a prompt has more than 8 content words
+  (`retrieval.lexShort`). Replaying a real 22-prompt session against 37 rules
+  injected 13 rules before and 2 after.
 
 ## 0.1.0 (2026-12-20)
 

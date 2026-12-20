@@ -84,6 +84,7 @@ garuna inbox               # lessons waiting for approval
 garuna approve <id>        # ids can be shortened to their last characters
 garuna search "testing"    # semantic search
 garuna preview "run the tests with jest"  # what would be injected for this prompt, here
+garuna why "run the tests with jest"      # how each close rule scored for it, and why
 garuna add "Answer in Spanish." --tags always
 garuna add "Use bun test, not jest." --scope project
 garuna usage               # how often each note was injected; `garuna usage <id>` for one note's history
