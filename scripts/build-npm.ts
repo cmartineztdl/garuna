@@ -28,7 +28,14 @@ for (const [entry, name] of [
 }
 // Files the server reads next to itself at runtime.
 for (const f of ["dashboard.html", "garuna.svg"]) cpSync(join(root, "packages/web/src", f), join(out, "dist", f));
-for (const f of ["README.md", "LICENSE"]) cpSync(join(root, f), join(out, f));
+cpSync(join(root, "LICENSE"), join(out, "LICENSE"));
+// The npm page can't reach files in the repo: point the icon at this package's own copy on unpkg,
+// and drop the note for people building from source before the first release.
+const readme = (await Bun.file(join(root, "README.md")).text())
+  .replace('src="packages/web/src/garuna.svg"', `src="https://unpkg.com/garuna@${cli.version}/garuna.svg"`)
+  .replace(/> Not on npm yet\.[\s\S]*?\n\n/, "");
+if (readme.includes("packages/web/src/garuna.svg") || readme.includes("Not on npm yet")) throw new Error("README rewrite for npm failed");
+writeFileSync(join(out, "README.md"), readme);
 cpSync(join(root, "packages/web/src/garuna.svg"), join(out, "garuna.svg"));
 
 // The launcher is plain Node so `npm install -g garuna` works without Bun on the machine.
