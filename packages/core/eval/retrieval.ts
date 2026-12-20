@@ -2,12 +2,13 @@
 // sweeping the threshold around the configured default. Reports precision/recall/noise,
 // per-category results on the extended suite, and latency.
 //
-// Run: bun run eval:retrieval [--suite base|extended|both] [--model <id>] [--record]
+// Run: bun run eval:retrieval [--suite base|extended|both|actions|all] [--model <id>] [--record]
 //        [--scoring pool|calibrated] [--no-examples] [--no-followup]
 import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cosine, DEFAULT_EMBEDDING_MODEL, DEFAULT_RETRIEVAL, LocalEmbedder, NoteIndex, type RetrievalOptions, retrieve, Store } from "../src";
+import { actionText, cosine, DEFAULT_ACTION_RETRIEVAL, DEFAULT_EMBEDDING_MODEL, DEFAULT_RETRIEVAL, LocalEmbedder, NoteIndex, type RetrievalOptions, retrieve, Store } from "../src";
+import { ACTION_CASES, SLACK_NOTE } from "./fixtures/retrieval-actions";
 import { CASES, NOTES } from "./fixtures/retrieval";
 import { BASE_OK, CLUSTER_NOTES, DISTRACTORS, EXTRA_CASES } from "./fixtures/retrieval-extended";
 
@@ -34,11 +35,16 @@ const distractors = Object.fromEntries(DISTRACTORS.map((d, i) => [`d${i}`, d]));
 const suites = {
   base: { notes: NOTES, cases: base },
   extended: { notes: { ...NOTES, ...CLUSTER_NOTES, ...distractors }, cases: [...base.map((c) => ({ ...c, ok: BASE_OK[c.prompt] })), ...EXTRA_CASES] },
+  // Tool calls instead of prompts (the PreToolUse path), against the whole extended store.
+  actions: {
+    notes: { ...NOTES, ...CLUSTER_NOTES, ...distractors, ...SLACK_NOTE },
+    cases: ACTION_CASES.map((c): Case => ({ prompt: actionText(c.tool, c.input), expect: c.expect, ok: c.ok, category: c.expect.length ? (c.tool === "Bash" ? "shell" : "mcp") : "negative" })),
+  },
 };
 
 const thresholdKey = scoring === "calibrated" ? "calMin" : "zMin";
 const sweep = scoring === "calibrated" ? [2.0, 2.5, 3.0, 3.25, 3.5, 3.75, 4.0, 4.5, 5.0] : [1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5];
-const def = DEFAULT_RETRIEVAL[thresholdKey];
+const promptDef = DEFAULT_RETRIEVAL[thresholdKey];
 
 const lines: string[] = [];
 const log = (s = "") => {
@@ -50,8 +56,13 @@ log(`\n## Retrieval — ${date} — ${model}`);
 log("");
 log(`Scoring: ${scoring}; examples: ${useExamples && Object.keys(examples).length ? "on" : "off"}; follow-up context: ${useFollowup ? `on (≤ ${followupMaxWords} content words)` : "off"}${unrelatedPrev ? "; every other prompt preceded by an unrelated one" : ""}.`);
 
-for (const name of (suiteArg === "both" ? ["base", "extended"] : [suiteArg]) as (keyof typeof suites)[]) {
+for (const name of (suiteArg === "both" ? ["base", "extended"] : suiteArg === "all" ? ["base", "extended", "actions"] : [suiteArg]) as (keyof typeof suites)[]) {
   const { notes, cases } = suites[name];
+  // Action text has its own, stricter thresholds (calibrated scoring only).
+  const forActions = name === "actions" && scoring === "calibrated";
+  const def = forActions ? DEFAULT_ACTION_RETRIEVAL.calMin : promptDef;
+  const suiteOpts = forActions ? { lexWeight: DEFAULT_ACTION_RETRIEVAL.lexWeight } : {};
+  const ths = forActions ? [4.0, 4.5, 5.0, 5.5, 6.0] : sweep;
   const store = new Store(mkdtempSync(join(tmpdir(), "garuna-eval-")));
   const keyOf = new Map<string, string>();
   for (const [key, body] of Object.entries(notes)) {
@@ -76,13 +87,13 @@ for (const name of (suiteArg === "both" ? ["base", "extended"] : [suiteArg]) as 
   type Row = { th: number; p: number; r: number; rClean: number; f05: number; noise: number; cats: Map<string, { tp: number; fp: number; fn: number; noisy: number; n: number }>; misses: string[]; extras: string[] };
   const rows: Row[] = [];
   const lat: number[] = [];
-  for (const th of sweep) {
+  for (const th of ths) {
     let tp = 0, fp = 0, fn = 0, noise = 0, tpClean = 0, fnClean = 0;
     const cats: Row["cats"] = new Map();
     const misses: string[] = [], extras: string[] = [];
     for (const c of cases) {
       t = performance.now();
-      const got = (await retrieve(c.prompt, ["global"], { index, embedder }, { ...DEFAULT_RETRIEVAL, scoring, followupMaxWords, [thresholdKey]: th }, useFollowup ? { prev: c.prev ?? (unrelatedPrev ? cases[(cases.indexOf(c) + 7) % cases.length]!.prompt : undefined) } : {})).map((r) => keyOf.get(r.id)!);
+      const got = (await retrieve(c.prompt, ["global"], { index, embedder }, { ...DEFAULT_RETRIEVAL, scoring, followupMaxWords, ...suiteOpts, [thresholdKey]: th }, useFollowup ? { prev: c.prev ?? (unrelatedPrev ? cases[(cases.indexOf(c) + 7) % cases.length]!.prompt : undefined) } : {})).map((r) => keyOf.get(r.id)!);
       lat.push(performance.now() - t);
       const ok = new Set([...c.expect, ...(c.ok ?? [])]);
       const ctp = got.filter((k) => c.expect.includes(k)).length;
@@ -110,6 +121,7 @@ for (const name of (suiteArg === "both" ? ["base", "extended"] : [suiteArg]) as 
   const cur = rows.reduce((best, r) => (Math.abs(r.th - def) < Math.abs(best.th - def) ? r : best));
   log("");
   log(`### Suite: ${name} — ${Object.keys(notes).length} notes, ${cases.length} prompts (${negatives} negatives)`);
+  if (forActions) log(`Tool calls matched through actionText(); lexWeight ${DEFAULT_ACTION_RETRIEVAL.lexWeight}.`);
   log(`Index build ${Math.round(buildMs)} ms (incl. model load). retrieve() p50 ${lat[Math.floor(lat.length / 2)]!.toFixed(1)} ms, p95 ${lat[Math.floor(lat.length * 0.95)]!.toFixed(1)} ms.`);
   log("");
   if (nearCopy.size) log(`Near-copies (an example ≥ 0.95 cosine to the test prompt), excluded from "recall*": ${[...nearCopy].map((p) => `"${p}"`).join(", ")}.`);
@@ -117,7 +129,7 @@ for (const name of (suiteArg === "both" ? ["base", "extended"] : [suiteArg]) as 
   log(`| ${thresholdKey} | precision | recall | recall* | F0.5 | negatives with noise |`);
   log("|---|---|---|---|---|---|");
   for (const r of rows) log(`| ${r.th.toFixed(2)}${r === cur ? " (default)" : ""} | ${r.p.toFixed(2)} | ${r.r.toFixed(2)} | ${r.rClean.toFixed(2)} | ${r.f05.toFixed(2)} | ${r.noise}/${negatives} |`);
-  if (name === "extended") {
+  if (name !== "base") {
     log("");
     log("At default, by category:");
     log("");

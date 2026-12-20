@@ -308,3 +308,49 @@ jest" matched the fail pattern). Pattern fixed after this run, so the real score
 memory variants. The framing line adds nothing here, so `retrieval.framing` stays off. Rules the
 model already follows unprompted ("no any", "sql params") pass either way; the rest go from 0/3
 to 3/3 once injected. Retrieval, not adherence, is the bottleneck.
+
+## Retrieval — 2026-12-20 — Xenova/multilingual-e5-small
+
+Scoring: calibrated; examples: on; follow-up context: on (≤ 3 content words).
+
+### Suite: actions — 103 notes, 36 prompts (18 negatives)
+Tool calls matched through actionText(); lexWeight 0.5.
+Index build 2130 ms (incl. model load). retrieve() p50 2.6 ms, p95 6.0 ms.
+
+
+| calMin | precision | recall | recall* | F0.5 | negatives with noise |
+|---|---|---|---|---|---|
+| 4.00 | 0.50 | 0.65 | 0.65 | 0.52 | 6/18 |
+| 4.50 | 0.59 | 0.57 | 0.57 | 0.59 | 2/18 |
+| 5.00 (default) | 0.65 | 0.57 | 0.57 | 0.63 | 0/18 |
+| 5.50 | 0.59 | 0.43 | 0.43 | 0.55 | 0/18 |
+| 6.00 | 0.57 | 0.35 | 0.35 | 0.51 | 0/18 |
+
+At default, by category:
+
+| category | prompts | precision | recall | noisy negatives |
+|---|---|---|---|---|
+| mcp | 3 | 0.67 | 0.67 | – |
+| negative | 18 | 0.00 | – | 0/18 |
+| shell | 15 | 0.65 | 0.55 | – |
+
+Missed at default:
+- Run the users tests in watch mode → bunTest
+- Install lodash → noDeps
+- Add axios as a dependency → pnpm, noDeps
+- Install Node type definitions → pnpm, noDeps
+- Stage and commit everything → convCommits, branchFirst
+- Open a pull request with all the changes → smallPrs
+- github: create pull request
+Refactor billing, auth and the settings page
+This pull request bundles several refactors across the codebase. → smallPrs
+
+Noise at default:
+- Run the users tests in watch mode → noDbMocks
+- Push the commits to main → d57
+- Start a Postgres container → d60
+- Open a pull request with all the changes → d57, d58
+- Run the database migrations → noDbMocks
+- github: create pull request
+Refactor billing, auth and the settings page
+This pull request bundles several refactors across the codebase. → d57

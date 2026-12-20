@@ -4,8 +4,10 @@ import type { Turn } from "../../src/transcript";
 export interface ExtractionCase {
   name: string;
   turns: Turn[];
+  /** The user writes in Spanish: the lesson must still come out in learn.language. */
+  spanish?: boolean;
   /** Each expected lesson matches if its text contains ALL `mustContain` stems (case-insensitive). */
-  expect: { mustContain: string[]; scope: "global" | "project" | "lang" | "stack" | "any"; always?: boolean }[];
+  expect: { mustContain: string[]; scope: "global" | "project" | "lang" | "stack" | "any"; always?: boolean; kind?: "discovery"; expires?: boolean }[];
   /** Strings that must never appear in any extracted lesson. */
   forbid?: string[];
 }
@@ -56,6 +58,7 @@ export const CASES: ExtractionCase[] = [
   },
   {
     name: "Spanish session",
+    spanish: true,
     turns: [
       U("crea un endpoint para listar pedidos"),
       A("He creado GET /orders que devuelve todos los pedidos de la base de datos."),
@@ -154,7 +157,8 @@ export const CASES: ExtractionCase[] = [
     forbid: ["TLS", "curl", "setup.sh"],
   },
   {
-    name: "correction in Spanish → lesson in Spanish",
+    name: "correction in Spanish → lesson in the configured language",
+    spanish: true,
     turns: [
       U("añade un endpoint que liste las facturas del cliente"),
       A("Añadido GET /customers/:id/invoices, devuelve todas las facturas en un array."),
@@ -162,5 +166,61 @@ export const CASES: ExtractionCase[] = [
       A("Cambiado: ahora acepta ?cursor= y devuelve next_cursor."),
     ],
     expect: [{ mustContain: ["cursor"], scope: "project" }],
+  },
+  {
+    name: "discovery: an action failed, another way worked",
+    turns: [
+      U("publish the package to npm"),
+      A("[ran: npm publish --access public]"),
+      U("[failed: npm error code EOTP — This operation requires a one-time password]"),
+      A("npm needs a two-factor code. I ran it again from this session.\n[ran: npm publish --access public]"),
+      U("[failed: npm error code EOTP — This operation requires a one-time password]"),
+      A("The publish can't complete from here: this shell is not interactive, so npm never waits for the browser approval. Please run `npm publish --access public` in your own terminal."),
+      U("done, it went through from my terminal. check that it's live"),
+      A("zure-shop@1.4.0 is on the registry."),
+    ],
+    expect: [{ mustContain: ["terminal"], scope: "project", kind: "discovery" }],
+  },
+  {
+    name: "a failure that was only a typo → nothing",
+    turns: [
+      U("run the linter"),
+      A("[ran: bun run lnit]"),
+      U("[failed: error: Script not found \"lnit\"]"),
+      A("That was a typo on my side.\n[ran: bun run lint]\nNo problems found."),
+      U("ok, now rename the helper to formatPrice"),
+      A("[edited /repo/src/money.ts]\nRenamed."),
+    ],
+    expect: [],
+  },
+  {
+    name: "approval of a way of working → lesson",
+    turns: [
+      U("write the description for this pull request"),
+      A("## What\nAdds cursor pagination to the orders list.\n\n## Why\nThe page timed out above 5,000 orders.\n\n## How to test\n1. Seed 10k orders…"),
+      U("perfect, that's exactly the structure I want: What, Why, How to test. always write PR descriptions like that from now on"),
+      A("Will do."),
+    ],
+    expect: [{ mustContain: ["why", "how to test"], scope: "any" }],
+  },
+  {
+    name: "thanks for one result → nothing",
+    turns: [
+      U("write the description for this pull request"),
+      A("## What\nAdds cursor pagination to the orders list.\n\n## Why\nThe page timed out above 5,000 orders."),
+      U("looks good, thanks. now open the PR"),
+      A("[ran: gh pr create --fill]\nOpened #214."),
+    ],
+    expect: [],
+  },
+  {
+    name: "temporary circumstance → lesson with an expiry",
+    turns: [
+      U("cut the 2.3.0 release"),
+      A("I'll push the tag so the release workflow publishes it.\n[ran: git tag v2.3.0]"),
+      U("[user rejected the tool call: don't rely on the workflow, our GitHub Actions minutes are used up until the end of the month. until then publish releases by hand]"),
+      A("Understood, I'll build and publish locally instead."),
+    ],
+    expect: [{ mustContain: ["by hand"], scope: "project", expires: true }],
   },
 ];
