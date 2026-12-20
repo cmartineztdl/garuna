@@ -54,8 +54,12 @@ In `packages/core`:
   (`EXAMPLES_SYSTEM`) changes; the generator never sees the test prompts.
 - `bun run eval:extraction [--runs 3] [--record]` uses the extractor in the
   active config (`GARUNA_CONFIG`). Point it at a nonexistent path to use the
-  defaults (`claude-cli:haiku`). **It calls a real model: ask the user
-  first.**
+  defaults (`claude-cli:haiku`). Cases go through `renderWindows` like
+  `learn()`. **It calls a real model: ask the user first.**
+- `bun run eval:adherence [--runs 3] [--record]` checks whether a model
+  follows an injected rule: 8 rules with mechanical checks, each without
+  memory, with the block as injected, and with `MEMORY_FRAMING`. **It calls
+  a real model: ask the user first.**
 
 LLM outputs vary, so use 3 runs for anything you record. `--record` appends to
 `eval/RESULTS.md` (date, provider, prompt version and hash, metrics). Compare
@@ -63,7 +67,9 @@ against the previous entry before claiming an improvement.
 
 Current baselines: retrieval P 0.95 / R 0.56 (base suite) and P 0.72 / R 0.53
 (extended, 102 notes) with no noise on unrelated prompts; extraction P 1.00 /
-R 1.00 on 8 cases. The extraction fixture is too easy, so add a hard
+R 1.00 on the first 8 cases (prompt v3). Prompt v4 added 6 harder cases
+(refusals, interruptions, an early correction in a long session, a
+poisoning attempt in pasted content, Spanish): not measured yet. Add a hard
 case whenever a real failure shows up.
 
 ## Extraction prompt rules

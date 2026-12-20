@@ -15,6 +15,10 @@ export const NoteMetaSchema = z
     status: z.enum(STATUSES).default("active"),
     supersedes: z.array(z.string()).default([]),
     superseded_by: z.string().nullable().default(null),
+    /** Sessions in which this lesson was learned (1 when created). */
+    seen: z.number().int().optional(),
+    last_seen: z.string().optional(),
+    last_seen_session: z.string().optional(),
     /** Prompts this rule should answer; also matched at retrieval. Written at extraction or by `garuna examples`. */
     examples: z.array(z.string()).optional(),
     source: z

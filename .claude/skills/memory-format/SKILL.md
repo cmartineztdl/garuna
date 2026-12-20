@@ -39,6 +39,9 @@ source:
   session: <id>
   project: <slug>
   date: 2026-12-20
+seen: 2                 # optional: sessions this lesson was learned in
+last_seen: 2026-12-21   # optional, with last_seen_session
+examples: [...]         # optional: prompts the rule should answer
 created: 2026-12-20T10:00:00Z
 updated: 2026-12-20T10:00:00Z
 ```
@@ -64,6 +67,10 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
 - If a neighbour above `conflictThreshold` contradicts the new note (decided by
   the extractor or a small judge call), the new note gets `supersedes: [old]` and
   the old one gets `status: superseded` and `superseded_by`. Never delete.
+- A duplicate from another session is evidence: `seen` +1; an inbox note seen
+  in `promoteAfterSessions` (2) sessions is activated unless it is broad and
+  `reviewBroad` is on. If the note was injected in that session, log
+  `ineffective`.
 - Every transition appends to `events.jsonl`.
 
 ## Scopes and project identity

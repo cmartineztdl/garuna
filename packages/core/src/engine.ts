@@ -3,7 +3,7 @@ import { detectContext, scopesFor } from "./context";
 import { type Embedder, LocalEmbedder } from "./embed";
 import { createLLM, type LLM } from "./extract";
 import { NoteIndex } from "./index-db";
-import { addExamples, type LearnInput, type LearnResult, learn } from "./learn";
+import { activate, addExamples, type LearnInput, type LearnResult, learn } from "./learn";
 import { isDenied } from "./privacy";
 import { formatBlock, inject } from "./retrieve";
 import { Store, type StoredNote } from "./store";
@@ -100,6 +100,7 @@ export class Garuna {
     return formatBlock(
       notes.map((n) => ({ id: n.meta.id, scope: n.meta.scope, body: n.body, score: 1 })),
       this.config.retrieval.maxInjectChars,
+      this.config.retrieval.framing,
     );
   }
 
@@ -133,11 +134,7 @@ export class Garuna {
 
   /** inbox → active, applying any supersede the note proposed. */
   async approve(id: string): Promise<StoredNote> {
-    const note = this.store.get(id);
-    if (!note) throw new Error(`note not found: ${id}`);
-    this.store.setStatus(id, "active");
-    const targets = note.meta.supersedes.filter((t) => this.store.get(t)?.meta.status === "active");
-    if (targets.length) this.store.supersede(id, targets);
+    activate(this.store, id);
     await this.index.sync();
     return this.store.get(id)!;
   }

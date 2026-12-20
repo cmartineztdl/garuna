@@ -48,6 +48,7 @@ export const ConfigSchema = z.object({
       projectBoost: z.number().default(DEFAULT_RETRIEVAL.projectBoost),
       maxPromptChars: z.number().int().positive().default(DEFAULT_RETRIEVAL.maxPromptChars),
       followupMaxWords: z.number().int().min(0).default(DEFAULT_RETRIEVAL.followupMaxWords),
+      framing: z.boolean().default(DEFAULT_RETRIEVAL.framing),
     })
     .prefault({}),
   learn: z
@@ -59,6 +60,8 @@ export const ConfigSchema = z.object({
        * inbox for approval whatever their confidence. Project/lang/stack lessons auto-write.
        */
       reviewBroad: z.boolean().default(true),
+      /** An inbox lesson learned again in this many sessions is promoted to active (broad ones still need review). */
+      promoteAfterSessions: z.number().int().min(2).default(2),
       /** Near-identical text: skipped without asking the judge. Contradictions reach 0.94, so keep this high. */
       dedupeThreshold: z.number().default(0.98),
       /** Neighbours at or above this cosine go to the judge (contradictions measured from 0.86). */

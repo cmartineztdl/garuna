@@ -62,6 +62,7 @@ export async function learn(
       const rejected = of.status === "rejected";
       results.push({ lesson, outcome: { kind: "duplicate", of: of.id, ...(rejected ? { rejected } : {}) } });
       deps.store.log({ type: "duplicate", of: of.id, rejected, agent: input.agent, session: input.session });
+      if (!rejected) recordEvidence(deps.store, of.id, input, cfg);
     };
 
     const top = neighbours[0];
@@ -112,6 +113,41 @@ export async function learn(
     duplicates: results.filter((r) => r.outcome.kind === "duplicate").length,
   });
   return { lessons: results };
+}
+
+const isBroad = (n: { meta: { scope: string; tags: string[] } }) => n.meta.scope === "global" || n.meta.tags.includes("always");
+
+/** inbox → active, applying any supersede the note proposed. */
+export function activate(store: Store, id: string, reason?: string): void {
+  const note = store.get(id);
+  if (!note) throw new Error(`note not found: ${id}`);
+  store.setStatus(id, "active", reason ? { reason } : {});
+  const targets = note.meta.supersedes.filter((t) => store.get(t)?.meta.status === "active");
+  if (targets.length) store.supersede(id, targets);
+}
+
+/**
+ * A lesson learned again is evidence, not noise: count the sessions it came up in, promote an
+ * inbox note once it recurs, and flag a note that was injected in this very session yet had to
+ * be corrected again (the rule exists but isn't working). Only another session counts: re-reading
+ * the overlapping turns of the same session proves nothing.
+ */
+function recordEvidence(store: Store, id: string, input: LearnInput, cfg: Config["learn"]): void {
+  const note = store.get(id);
+  if (!note || !input.session) return;
+  if (note.meta.source.session === input.session || note.meta.last_seen_session === input.session) return;
+  const seen = (note.meta.seen ?? 1) + 1;
+  store.update(id, (d) => {
+    d.meta.seen = seen;
+    d.meta.last_seen = new Date().toISOString().slice(0, 10);
+    d.meta.last_seen_session = input.session;
+  });
+  const createdAt = Date.parse(note.meta.created);
+  const injectedHere = store
+    .events(createdAt)
+    .some((e) => e.type === "injected" && e.session === input.session && Array.isArray(e.hits) && (e.hits as { id: string }[]).some((h) => h.id === id));
+  if (note.meta.status === "active" && injectedHere) store.log({ type: "ineffective", id, agent: input.agent, session: input.session });
+  if (note.meta.status === "inbox" && seen >= cfg.promoteAfterSessions && !(cfg.reviewBroad && isBroad(note))) activate(store, id, "recurred");
 }
 
 /**

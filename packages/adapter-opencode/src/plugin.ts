@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { finishSession, Garuna, isDenied, spawnDetached, staleSessions, trackSession, type Turn } from "@garuna/core";
+import { finishSession, Garuna, isDenied, spawnDetached, staleSessions, toolSummary, trackSession, type Turn } from "@garuna/core";
 import { Plugin } from "@opencode/plugin";
 
 export const AGENT = "opencode";
@@ -9,9 +9,16 @@ const LEARN_DEBOUNCE_MS = 2 * 60_000;
 const SWEEP_IDLE_MS = 30 * 60_000;
 
 /** Minimal shape of OpenCode V2 session messages we read (see @opencode/schema session-message). */
-type AnyMessage = { type?: string; text?: string; content?: Array<{ type?: string; text?: string }> };
+type AnyPart = { type?: string; text?: string; name?: string; state?: { status?: string; input?: unknown; error?: { type?: string; message?: string } } };
+type AnyMessage = { type?: string; text?: string; content?: AnyPart[] };
 
-/** OpenCode messages → turns: user text and assistant text parts only. */
+/**
+ * A tool call the user refused. OpenCode's exact error shape for a denied permission is not
+ * documented, so this matches defensively on the error's type or message.
+ */
+const isRejection = (p: AnyPart) => p.state?.status === "error" && /reject|denied|permission/i.test(`${p.state.error?.type ?? ""} ${p.state.error?.message ?? ""}`);
+
+/** OpenCode messages → turns: user text, assistant text, one-line actions and rejections. */
 export function toTurns(messages: readonly AnyMessage[]): Turn[] {
   const turns: Turn[] = [];
   for (const m of messages) {
@@ -22,7 +29,16 @@ export function toTurns(messages: readonly AnyMessage[]): Turn[] {
       text = m.text;
     } else if (m.type === "assistant" && Array.isArray(m.content)) {
       role = "assistant";
-      text = m.content.filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n");
+      const lines: string[] = [];
+      for (const p of m.content) {
+        if (p?.type === "text" && typeof p.text === "string") lines.push(p.text);
+        else if (p?.type === "tool" && typeof p.name === "string") {
+          const line = toolSummary(p.name, p.state?.input);
+          if (line) lines.push(line);
+          if (isRejection(p)) lines.push("[user rejected the tool call]");
+        }
+      }
+      text = lines.join("\n");
     }
     text = text.replace(/<garuna-memory>[\s\S]*?<\/garuna-memory>/g, "").trim();
     if (!role || !text) continue;

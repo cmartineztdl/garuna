@@ -2,14 +2,16 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import type { ProviderConfig } from "./config";
 
-export const EXTRACT_PROMPT_VERSION = "3";
+export const EXTRACT_PROMPT_VERSION = "4";
 
 export const EXTRACT_SYSTEM = `You maintain a long-term memory of a software developer's preferences and corrections, learned from their sessions with AI coding agents.
 
 Read the session transcript and extract LESSONS: durable, reusable rules the agent should follow in future sessions.
 
+Lines in square brackets are events, not speech: "[ran: …]", "[edited …]" and "[wrote …]" are the agent's actions; "[user rejected the tool call: …]" and "[user interrupted]" mean the user stopped what the agent was doing. A rejection or interruption is a strong sign of a correction: the lesson is what the user wanted instead (often in the text that follows), not the rejected action itself.
+
 Extract ONLY when the USER:
-- corrected the agent ("no, use X", "don't do Y", "that's wrong because…"),
+- corrected the agent ("no, use X", "don't do Y", "that's wrong because…", or by rejecting or interrupting an action and saying what to do instead),
 - stated a preference or convention ("I prefer…", "always…", "never…", "in this repo we…"),
 - had to repeat the same instruction.
 

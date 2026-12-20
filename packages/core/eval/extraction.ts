@@ -3,7 +3,7 @@
 // This calls a real model (cost!). Fixtures are synthetic.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { createLLM, EXTRACT_PROMPT_VERSION, EXTRACT_SYSTEM, extractLessons, type Lesson, loadConfig, redact, renderTranscript } from "../src";
+import { createLLM, EXTRACT_PROMPT_VERSION, EXTRACT_SYSTEM, extractLessons, type Lesson, loadConfig, redact, renderWindows } from "../src";
 import { CASES } from "./fixtures/extraction";
 
 const runs = Number(process.argv.includes("--runs") ? process.argv[process.argv.indexOf("--runs") + 1] : 3);
@@ -24,7 +24,9 @@ for (const c of CASES) {
   for (let i = 0; i < runs; i++) {
     let lessons: Lesson[] = [];
     try {
-      lessons = await extractLessons(llm, redact(renderTranscript(c.turns, cfg.learn.maxTranscriptChars)), ctx);
+      // Same path as learn(): windows of the session, each redacted, lessons pooled.
+      const { windows } = renderWindows(c.turns, cfg.learn.maxTranscriptChars, cfg.learn.maxWindows);
+      for (const w of windows) lessons.push(...(await extractLessons(llm, redact(w), ctx)));
     } catch (e) {
       notes.push(`- ${c.name} run ${i + 1}: ERROR ${(e as Error).message.slice(0, 120)}`);
       fn += c.expect.length;

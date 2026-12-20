@@ -8,7 +8,8 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "eval:retrieval": "bun eval/retrieval.ts",
-    "eval:extraction": "bun eval/extraction.ts"
+    "eval:extraction": "bun eval/extraction.ts",
+    "eval:adherence": "bun eval/adherence.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

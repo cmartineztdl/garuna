@@ -30,6 +30,8 @@ export interface RetrievalOptions {
   maxPromptChars: number;
   /** A prompt with at most this many content words is read together with the previous one. */
   followupMaxWords: number;
+  /** Start the block with MEMORY_FRAMING. */
+  framing: boolean;
 }
 
 // Tuned by eval/retrieval.ts (see eval/RESULTS.md) for multilingual-e5-small.
@@ -49,6 +51,7 @@ export const DEFAULT_RETRIEVAL: RetrievalOptions = {
   projectBoost: 0.25,
   maxPromptChars: 2000,
   followupMaxWords: 3,
+  framing: false,
 };
 
 export interface Retrieved {
@@ -143,10 +146,13 @@ async function retrieveText(
     .map(({ id, scope, body, cos }) => ({ id, scope, body, score: cos }));
 }
 
+/** Optional first line of the block, telling the model what the rules are. Measured by eval/adherence.ts. */
+export const MEMORY_FRAMING = "Rules this user taught you in earlier sessions. Follow them whenever they apply to this request.";
+
 /** Renders the injection block, dropping lowest-ranked lines to fit the budget. */
-export function formatBlock(items: Retrieved[], maxChars: number): string {
+export function formatBlock(items: Retrieved[], maxChars: number, framing = false): string {
   if (items.length === 0) return "";
-  const open = "<garuna-memory>\n";
+  const open = `<garuna-memory>\n${framing ? `${MEMORY_FRAMING}\n` : ""}`;
   const close = "</garuna-memory>";
   let out = open;
   for (const r of items) {
@@ -171,7 +177,7 @@ export async function inject(
   const rctx: { prev?: string; usedPrev?: boolean } = { prev: ctx.prev };
   const found = await retrieve(prompt, scopes, deps, opts, rctx);
   const items = ctx.exclude ? found.filter((r) => !ctx.exclude!.has(r.id)) : found;
-  const block = formatBlock(items, opts.maxInjectChars);
+  const block = formatBlock(items, opts.maxInjectChars, opts.framing);
   deps.store.log({
     type: "injected",
     agent: ctx.agent,

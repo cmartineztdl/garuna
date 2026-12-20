@@ -25,3 +25,24 @@ test("injection cache is per session and bounded", () => {
   for (let i = 0; i < 600; i++) c.set(`s${i}`, "x");
   expect(c.get("a")).toBe("");
 });
+
+test("toTurns summarises shell and edit actions and marks refused tool calls", () => {
+  expect(
+    toTurns([
+      { type: "user", text: "add lodash" },
+      {
+        type: "assistant",
+        content: [
+          { type: "tool", name: "bash", state: { status: "error", input: { command: "npm install lodash" }, error: { type: "PermissionRejected", message: "user rejected" } } },
+          { type: "tool", name: "read", state: { status: "completed", input: { filePath: "/x/package.json" } } },
+          { type: "tool", name: "edit", state: { status: "completed", input: { filePath: "/x/src/a.ts" } } },
+        ],
+      },
+      { type: "user", text: "we use bun here" },
+    ]),
+  ).toEqual([
+    { role: "user", text: "add lodash" },
+    { role: "assistant", text: "[ran: npm install lodash]\n[user rejected the tool call]\n[edited /x/src/a.ts]" },
+    { role: "user", text: "we use bun here" },
+  ]);
+});

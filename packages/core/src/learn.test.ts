@@ -113,6 +113,24 @@ describe("transcript", () => {
     ]);
   });
 
+  test("keeps agent actions, the user's refusals with their feedback, and interruptions", () => {
+    const lines = [
+      { type: "user", message: { role: "user", content: "add lodash" } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash", input: { command: "npm install lodash" } }, { type: "tool_use", name: "Read", input: { file_path: "/x/a.ts" } }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", is_error: true, content: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nuse bun, never npm" }] } },
+      { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Edit", input: { file_path: "/x/package.json" } }] } },
+      { type: "user", message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user for tool use]" }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", is_error: true, content: "Exit code 1" }] } },
+    ].map((o) => JSON.stringify(o));
+    expect(parseClaudeTranscript(lines.join("\n"))).toEqual([
+      { role: "user", text: "add lodash" },
+      { role: "assistant", text: "[ran: npm install lodash]" },
+      { role: "user", text: "[user rejected the tool call: use bun, never npm]" },
+      { role: "assistant", text: "[edited /x/package.json]" },
+      { role: "user", text: "[user interrupted]" },
+    ]);
+  });
+
   test("long sessions become overlapping windows, oldest first, most recent kept", () => {
     const t = Array.from({ length: 10 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", text: `turn${i} ${"x".repeat(30)}` }));
     const { windows, dropped } = renderWindows(t, 130, 10, 1);
@@ -212,6 +230,38 @@ describe("learn + inject end to end", () => {
     );
     const res = await g.learn({ turns, cwd: root, agent: "a" });
     expect(res.lessons.map((l) => l.outcome.kind === "created" && l.outcome.status)).toEqual(["inbox", "inbox", "active"]);
+  });
+
+  test("a lesson that recurs in another session counts as evidence and promotes an inbox note", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const lesson = { text: "Use bun test in this repo.", scope: "project", confidence: 0.6 };
+    const g = engine(new ScriptedLLM([lesson]), { learn: { minUserMessages: 1, conflictThreshold: 0.5 } });
+    const id = ((await g.learn({ turns, cwd: root, agent: "a", session: "s1" })).lessons[0]!.outcome as { id: string }).id;
+    expect(g.store.get(id)!.meta.status).toBe("inbox");
+    await g.learn({ turns, cwd: root, agent: "a", session: "s1" }); // same session again: not evidence
+    expect(g.store.get(id)!.meta.seen).toBeUndefined();
+    await g.learn({ turns, cwd: root, agent: "a", session: "s2" });
+    expect(g.store.get(id)!.meta).toMatchObject({ seen: 2, status: "active", last_seen_session: "s2" });
+    await g.learn({ turns, cwd: root, agent: "a", session: "s2" });
+    expect(g.store.get(id)!.meta.seen).toBe(2);
+  });
+
+  test("broad lessons stay in review even when they recur", async () => {
+    const root = repo();
+    const g = engine(new ScriptedLLM([{ text: "Prefer early returns.", scope: "global", confidence: 0.95 }]), { learn: { minUserMessages: 1 } });
+    const id = ((await g.learn({ turns, cwd: root, agent: "a", session: "s1" })).lessons[0]!.outcome as { id: string }).id;
+    await g.learn({ turns, cwd: root, agent: "a", session: "s2" });
+    expect(g.store.get(id)!.meta).toMatchObject({ seen: 2, status: "inbox" });
+  });
+
+  test("a correction repeated while the rule was injected flags the rule as not working", async () => {
+    const root = repo("git@github.com:acme/api.git");
+    const g = engine(new ScriptedLLM([{ text: "Use bun test, not jest, to run tests.", scope: "project", confidence: 0.95 }]));
+    const id = ((await g.learn({ turns, cwd: root, agent: "a", session: "s1" })).lessons[0]!.outcome as { id: string }).id;
+    expect(await g.inject({ prompt: "how do I run the tests with bun", cwd: root, agent: "a", session: "s2" })).toContain("bun test");
+    await g.learn({ turns, cwd: root, agent: "a", session: "s2" });
+    const { computeStats } = await import("./stats");
+    expect(computeStats(g.store).ineffective).toEqual([{ id, count: 1, body: "Use bun test, not jest, to run tests." }]);
   });
 
   test("a rejected lesson is not learned again", async () => {

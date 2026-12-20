@@ -13,6 +13,37 @@ export function cleanText(text: string): string {
     .trim();
 }
 
+const oneLine = (s: string, max: number) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max)}…` : t;
+};
+
+/**
+ * One line for an agent action worth knowing when reading a correction ("no, don't run that"):
+ * shell commands and file edits. Reads, searches and other tools are left out as noise.
+ */
+export function toolSummary(name: string, input: unknown): string | null {
+  const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const n = name.toLowerCase();
+  if ((n === "bash" || n === "shell") && typeof i.command === "string") return `[ran: ${oneLine(i.command, 160)}]`;
+  const file = [i.file_path, i.filePath, i.notebook_path, i.path].find((v): v is string => typeof v === "string");
+  if (["edit", "multiedit", "notebookedit", "patch", "apply_patch"].includes(n) && file) return `[edited ${file}]`;
+  if (n === "write" && file) return `[wrote ${file}]`;
+  return null;
+}
+
+const REJECTED = "The user doesn't want to proceed with this tool use";
+
+/** A tool result that records the user refusing a tool call, with their feedback when given. */
+export function rejectionNote(content: unknown): string | null {
+  const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((p: any) => (typeof p?.text === "string" ? p.text : "")).join("\n") : "";
+  if (!text.startsWith(REJECTED)) return null;
+  const said = /the user said:\s*([\s\S]*)$/i.exec(text)?.[1]?.trim();
+  return said ? `[user rejected the tool call: ${said}]` : "[user rejected the tool call]";
+}
+
+const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
+
 /**
  * Claude Code transcript JSONL → turns. The format is internal and changes between
  * versions, so this is defensive: unknown lines are skipped, never thrown on.
@@ -30,14 +61,20 @@ export function parseClaudeTranscript(jsonl: string): Turn[] {
     if ((o.type !== "user" && o.type !== "assistant") || o.isSidechain) continue;
     const msg = o.message;
     if (!msg || (msg.role !== "user" && msg.role !== "assistant")) continue;
-    let text = "";
-    if (typeof msg.content === "string") text = msg.content;
+    const parts: string[] = [];
+    if (typeof msg.content === "string") parts.push(msg.content);
     else if (Array.isArray(msg.content))
-      text = msg.content
-        .filter((p: any) => p?.type === "text" && typeof p.text === "string")
-        .map((p: any) => p.text)
-        .join("\n");
-    text = cleanText(text);
+      for (const p of msg.content) {
+        if (p?.type === "text" && typeof p.text === "string") parts.push(INTERRUPTED.test(p.text.trim()) ? "[user interrupted]" : p.text);
+        else if (p?.type === "tool_use" && msg.role === "assistant") {
+          const line = toolSummary(String(p.name ?? ""), p.input);
+          if (line) parts.push(line);
+        } else if (p?.type === "tool_result" && p.is_error) {
+          const line = rejectionNote(p.content);
+          if (line) parts.push(line);
+        }
+      }
+    const text = cleanText(parts.join("\n"));
     if (!text) continue;
     const prev = turns.at(-1);
     if (prev && prev.role === msg.role) prev.text += `\n${text}`;
