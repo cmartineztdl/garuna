@@ -1,0 +1,15 @@
+{
+  "name": "garuna",
+  "owner": { "name": "Carlos Martinez Gonzalez" },
+  "description": "Shared, inspectable memory for coding agents.",
+  "plugins": [
+    {
+      "name": "garuna",
+      "source": "./packages/adapter-claude",
+      "description": "Injects relevant lessons per prompt and learns from your corrections. Requires the garuna CLI on PATH.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "tags": ["memory", "learning", "hooks"]
+    }
+  ]
+}

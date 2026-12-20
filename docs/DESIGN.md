@@ -13,10 +13,10 @@ whenever a decision changes.
 
 1. **One memory across agents.** A lesson learned in Claude Code applies in
    OpenCode, and the reverse. Adding an agent means adding one adapter.
-2. **Memory across projects.** Scopes are global, language/stack, and project. A
-   lesson is not tied to the repo where it was learned.
-3. **Relevance, not dumping.** Each prompt gets the top-k relevant memories.
-   No CLAUDE.md that keeps growing.
+2. **Memory across projects.** Scopes are global, language, stack, and project.
+   A lesson is not tied to the repo where it was learned.
+3. **Relevance, not dumping.** Each prompt gets only the relevant memories. No
+   CLAUDE.md that keeps growing.
 4. **Visible and controllable.** Plain Markdown, plus a CLI, a web dashboard, and
    a TUI, so you can see what was learned and what was injected where.
 5. **Open source from day one** (MIT). Engine and data are strictly separate:
@@ -32,72 +32,71 @@ whenever a decision changes.
 
 | Topic | Decision |
 |---|---|
-| Runtime | TypeScript on **Bun** (bun:sqlite, fast startup). Bun is a prerequisite. |
-| Store | Markdown notes in a neutral path, default `~/.local/share/garuna`. Configurable, and can point into an Obsidian vault. |
-| Config | `~/.config/garuna/config.json` (never stored in a repo), with env overrides `GARUNA_*`. |
-| Retrieval | **Embeddings from day one**: local in-process model (transformers.js / ONNX, small model such as bge-small) and a SQLite vector index. The Markdown is the source of truth, and the index can be rebuilt. Results are filtered by scope and ranked by similarity. |
-| Injection | Per prompt: Claude `UserPromptSubmit` (additionalContext), and OpenCode V2 `session.hook("prompt")` to retrieve plus `session.hook("context")` to push into `system`. A small global "core" set at session start. |
-| Extraction | Runs at session end/idle, always as a **detached** `garuna learn` process (Claude's SessionEnd budget is about 1.5 s). **Pluggable providers**: `claude -p`, Anthropic API, Ollama, OpenAI-compatible. |
-| Write mode | **Auto-write above a confidence threshold**. Lessons below the threshold go to `inbox/` for review. |
-| Conflicts | **Supersede and keep history**: the new note sets `supersedes:`, and the old note gets `status: superseded`, stops being injected, and is kept for audit. |
-| Privacy | Secrets are redacted (regex and entropy) before any transcript leaves the process. A **per-directory denylist** turns extraction and injection off completely for those paths. |
-| Claude dist | Claude Code **plugin** (marketplace in this repo) **and** a `garuna init` fallback that merges into `settings.json`. |
-| OpenCode dist | **V2 plugin API** (`Plugin.define`, `@opencode/plugin`). npm package listed in `opencode.json` `"plugins"`, or a directory in `~/.config/opencode/plugins/`. V1 APIs are not supported. |
-| UIs | Order: **CLI → web dashboard (localhost) → TUI**. |
+| Runtime | TypeScript on **Bun** ≥ 1.3 (bun:sqlite, fast startup). Bun workspaces monorepo. |
+| Store | One Markdown note per lesson in `~/.local/share/garuna/notes/`. Configurable, and can point into an Obsidian vault. Status lives in frontmatter, so notes never move. |
+| Config | `~/.config/garuna/config.json` (never stored in a repo), with `GARUNA_CONFIG` and `GARUNA_STORE` overrides. |
+| Embeddings | Local, in-process `Xenova/multilingual-e5-small` (q8, 384-dim, about 120 MB). Notes and prompts use the symmetric `query:` prefix (measured better). The SQLite index can be rebuilt from the notes. |
+| Retrieval | Per-query **z-score** of cosine within the scoped candidate pool, plus a lexical-overlap bonus, plus a project boost, gated by an absolute floor. Pools under 8 notes use an absolute threshold and require a shared word. Tuned by `eval/retrieval.ts`. |
+| Always-on rules | Notes tagged `always` (reply language, verbosity…) can't be found by prompt similarity. They load once per session and are excluded from per-prompt retrieval. |
+| Injection | Claude: `SessionStart` (always rules) and `UserPromptSubmit` (`additionalContext`). OpenCode V2: `session.hook("prompt")` retrieves, then `session.hook("context")` pushes into `system` (not persisted). |
+| Warm model | `garuna serve` (loopback, token, Host check) keeps the model loaded. Claude hooks call it within 800 ms and fall back to in-process, and the `SessionStart` hook auto-starts it. The OpenCode plugin is long-lived and holds the model itself. |
+| Extraction | Always in a **detached** `garuna learn` process. Claude's SessionEnd budget is about 1.5 s, and `opencode run` exits before an in-process LLM call ends. Incremental per session through a turn cursor. |
+| Extractor | Pluggable: `claude-cli` (default, `claude -p --model haiku`, recursion guard `GARUNA_SKIP=1`, neutral cwd), `anthropic` (official SDK), `ollama`, `openai-compatible`, `none`. |
+| Write mode | Auto-write when confidence ≥ 0.8, otherwise the inbox. Near-duplicates (cosine ≥ 0.95) are skipped. |
+| Conflicts | Neighbours with cosine ≥ 0.88 are sent to an LLM judge. On "contradicts" the new note supersedes the old one (`supersedes` / `superseded_by`, kept for audit). Inbox notes apply their supersede on approval. |
+| Privacy | Regex and entropy redaction before any provider call. The **per-directory denylist** turns off both inject and learn. The event log stores prompt hashes, never prompts. |
+| Claude dist | Claude Code **plugin** (marketplace in this repo) **and** `garuna init --claude`, which does an idempotent, backed-up merge into `settings.json`. |
+| OpenCode dist | **V2 plugin API** (`Plugin.define`, `@opencode/plugin`). `garuna init --opencode` writes `~/.config/opencode/plugins/garuna.ts`. V1 APIs are not supported. |
+| UIs | CLI, then the web dashboard (`garuna ui`), then the TUI (`garuna tui`). All three are implemented. |
 | License | MIT. |
 
 ## Architecture
 
 ```
 packages/
-  core/            # store, schema, index, retrieval, extraction, redaction, config
-  cli/             # `garuna` binary: init, list, search, show, approve, reject, edit, reindex, ui, doctor
-  adapter-claude/  # Claude Code plugin: hooks.json + thin hook entrypoints → core
-  adapter-opencode/# OpenCode plugin → core
-  web/             # local dashboard (served by `garuna ui`)
-  tui/             # later
+  core/             store, schema, index, retrieval, extraction, learn, redaction, config, server client
+  cli/              `garuna` binary (also the hook and learn entrypoints)
+  adapter-claude/   Claude Code plugin: hooks.json + handlers + settings.json merge
+  adapter-opencode/ OpenCode V2 plugin
+  web/              loopback server + dashboard (single HTML file)
+  tui/              terminal review, no dependencies
 ```
 
-Adapters stay thin: they translate agent events into calls to core and
-contain no logic of their own.
+Adapters stay thin: they translate agent events into `Garuna` facade calls
+(`inject`, `alwaysBlock`, `learnSession`) and contain no memory logic.
 
-### Memory note (source of truth)
+### Store layout
 
-```markdown
----
-id: 01JF...            # ULID
-scope: global | lang:typescript | project:<slug>
-tags: [testing, rails]
-confidence: 0.82
-status: active | inbox | superseded | rejected
-supersedes: [01JE...]
-source: { agent: claude-code, session: <id>, project: <slug>, date: 2026-12-20 }
----
-Never use generic try/catch in Rails controllers; let the middleware handle errors.
+```
+notes/<ulid>.md     source of truth (one lesson per file)
+index.sqlite        rebuildable cache: scope, status, tags, body, hash, vector
+events.jsonl        created / status / superseded / injected (ids + scores) / learned / duplicate
+state/              per-session learn cursors and locks, transient turn snapshots
+logs/garuna.log     hook and plugin errors (hooks never fail the agent)
+.token              0600 shared secret for the local server
 ```
 
-There is one lesson per file, which keeps diffs, review, and supersede simple.
-The full spec lives in `.claude/skills/memory-format/`.
+## Measured (see `packages/core/eval/RESULTS.md`)
 
-### Flows
+- Retrieval (22 notes, 30 English and Spanish prompts): P 0.80 / R 0.50 at
+  the default. The baseline was P 0.60 / R 0.38 with an absolute cosine
+  threshold. `retrieve()` takes p50 3 ms warm. A cold process takes about
+  0.5 s, hence the server.
+- Extraction (8 synthetic sessions × 3 runs, `claude-cli:haiku`, prompt v3):
+  P 1.00 / R 1.00, no noise on "nothing to learn" sessions, and no secret
+  leaks.
+- Live: verified in Claude Code (plugin) and OpenCode 2.5.1, including a
+  lesson learned in Claude and injected in OpenCode.
 
-- **Inject (per prompt):** prompt → embed → vector search filtered to scopes
-  {global, matching lang, this project} with status=active → top-k above a
-  similarity floor → a short `<garuna-memory>` block. Each injection is logged
-  to `events.jsonl` so the dashboard can show it.
-- **Learn (session end):** transcript → reduce (user and assistant text only) →
-  redact → extractor → JSON lessons `{text, scope, tags, confidence}` → dedupe
-  or supersede against neighbours → write (active, or inbox if below threshold).
-- Hooks must stay fast and must not fail the agent. The learn step runs
-  detached, and a `GARUNA_SKIP=1` guard prevents recursion when the extractor
-  is `claude -p`.
+## Known limitations and next steps
 
-## Open questions
-
-- Should Claude learning trigger on `Stop` (per turn, debounced) or only `SessionEnd`? Claude transcripts are an internal format and may lag.
-- Which default embedding model, and its size versus quality on short lesson
-  text (bge-small-en-v1.5 vs nomic-embed-text-v1.5 vs multilingual-e5-small,
-  since lessons may be in Spanish).
-- How to detect project and language: git remote, manifest files, or both.
-- Defaults for the auto-write threshold and top-k, to be set by the
-  extraction eval (`.claude/skills/extraction-eval/`).
+- Retrieval recall is about 0.5. Misses are mostly inferential ("install axios"
+  → "ask before adding dependencies"). Options: tag-based triggers written at
+  extraction time, or an optional LLM rerank for borderline candidates.
+- The extraction fixture is small (8 cases). Grow it from real, anonymised
+  failure modes.
+- The Claude transcript format is internal and undocumented. The parser is
+  defensive and has fixtures, but may need updates when Claude Code changes it.
+- Brute-force vector search is fine up to thousands of notes. Use sqlite-vec
+  beyond that.
+- Not published to npm yet. Installs come from a clone (see `release` skill).

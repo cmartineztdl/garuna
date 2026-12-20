@@ -13,9 +13,11 @@ state only in the index.
 
 ```
 notes/<id>.md          # one lesson per file, every status
-index.sqlite           # embeddings + metadata cache (rebuildable)
-events.jsonl           # append-only log: injected, extracted, approved, superseded…
-logs/garuna.log
+index.sqlite           # cache: scope, status, tags, body, hash, vector (rebuildable; layout key "<model>@<dim>@v3")
+events.jsonl           # append-only: created, status, superseded, edited, injected (ids+scores), learned, duplicate, learn-error
+state/                 # per-session learn cursors + locks, transient OpenCode turn snapshots
+logs/garuna.log        # hook/plugin errors
+.token                 # 0600 secret for the loopback server
 ```
 
 Status lives in frontmatter, not in folder names, so a status change never
@@ -76,15 +78,27 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
 
 ## Index and retrieval
 
-- The embedding model is local and in-process by default (see `docs/DESIGN.md`).
-  Store the model id and dimension in the index; if they differ from the config,
-  force a reindex rather than mixing vectors.
-- Lessons may be in Spanish or English. Prefer a multilingual model or check
-  recall on mixed-language fixtures before changing the model.
-- Query: embed the user prompt (truncated) → vector search restricted to
-  `status=active` and the candidate scopes → drop results below `minScore` → take
-  `topK`. Add a small boost for `project:` matches so local rules beat general
-  ones when they tie.
+- The embedding model is local and in-process: `Xenova/multilingual-e5-small`.
+  The index stores a layout key (`model@dim@v3`). On a mismatch it drops and
+  rebuilds the table rather than mix vectors. Bump the version suffix whenever
+  you change what gets embedded or stored.
+- **Notes and prompts are both embedded with kind `"query"`** (symmetric e5
+  prefix). The eval showed this separates better than `passage:` for short
+  rules.
+- Lessons may be in Spanish or English. Check recall on the mixed-language
+  fixture before changing the model. e5-base and MiniLM were measured: no
+  better, and 6–12x slower to load.
+- Query (`retrieve.ts`): embed the prompt (truncated), take the pool of
+  `status=active` notes in candidate scopes excluding the `always` tag, then
+  score each note: z-score of its cosine within the pool, plus `lexWeight` ×
+  shared content-word stems (max 2, body and tags), plus `projectBoost` for
+  project notes. Keep notes with cosine ≥ `minScore` and z ≥ `zMin`, then take
+  `topK`.
+- Pools smaller than `smallPool` (8): z is meaningless, so require cosine ≥
+  `smallPoolMinScore` **and** a shared word, or cosine ≥ 0.9.
+- **`always` tag**: topic-free behaviour rules (reply language, verbosity).
+  These load once per session (`Garuna.alwaysBlock`) and are never retrieved
+  per prompt.
 - Output: one compact block, ordered by score and capped by `maxInjectChars`:
 
 ```
@@ -97,8 +111,14 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
 - Log every injection (`ids`, scores, prompt hash, never the raw prompt) to
   `events.jsonl` so the dashboard can show "why did the agent know this".
 
-## Config keys (defaults to be tuned by `extraction-eval`)
+## Config keys
 
-`storePath`, `embedding.model`, `retrieval.topK`, `retrieval.minScore`,
-`retrieval.maxInjectChars`, `learn.autoWriteThreshold`, `learn.dedupeThreshold`,
-`learn.conflictThreshold`, `privacy.denylist[]`, `extractor.provider`.
+Defaults live in code (`DEFAULT_RETRIEVAL` in `retrieve.ts`, `ConfigSchema`
+in `config.ts`) and were tuned by `extraction-eval`:
+
+- `storePath`, `embedding.model`
+- `retrieval.{topK, minScore, zMin, lexWeight, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars}`
+- `learn.{enabled, autoWriteThreshold, dedupeThreshold, conflictThreshold, minUserMessages, maxTranscriptChars}`
+- `extractor`
+- `privacy.{denylist, redact}`
+- `server.port`

@@ -16,11 +16,15 @@ the doc in the same change and say so.
 
 - TypeScript on **Bun** (>= 1.3). Do not add Node-only APIs when a Bun
   equivalent exists (`bun:sqlite`, `Bun.file`, `Bun.spawn`).
-- Bun workspaces monorepo under `packages/` (core, cli, adapter-claude,
-  adapter-opencode, web, tui).
-- `bun install` · `bun test` · `bun run typecheck` · `bun run lint`
-  (the scripts are added as packages land; if one is missing, say so instead of
-  inventing it).
+- Bun workspaces monorepo under `packages/`: core, cli, adapter-claude,
+  adapter-opencode, web, tui.
+- `bun install` · `bun run test` · `bun run typecheck` ·
+  `bun scripts/check-versions.ts`
+- Evals (in `packages/core`): `bun run eval:retrieval` (local, free) and
+  `bun run eval:extraction --runs 3` (calls the extractor model: ask before
+  running it).
+- Try the CLI from source: `bun packages/cli/src/index.ts <cmd>`. For anything
+  that writes, use a throwaway store: `GARUNA_STORE=$(mktemp -d)`.
 
 ## Ground rules
 
@@ -29,9 +33,13 @@ the doc in the same change and say so.
   synthetic.
 - **Adapters are thin.** Agent-specific code translates events into calls to
   `packages/core`. Logic goes in core with tests.
-- **Hooks must never break the agent.** Catch everything, exit 0, log to the
-  garuna log, stay under the latency budget (per-prompt injection target:
-  < 300 ms warm). Slow work (extraction) runs detached.
+- **Hooks must never break the agent.** Catch everything, exit 0, log to
+  `<store>/logs/garuna.log`, and stay under the latency budget (warm
+  injection through `garuna serve` takes milliseconds; a cold process takes
+  about 0.5 s). Slow work (extraction) always runs in a detached
+  `garuna learn`.
+- **Retrieval or extraction changes need eval numbers.** Run the evals and
+  append the results to `packages/core/eval/RESULTS.md` with `--record`.
 - **Privacy first.** Every transcript passes through redaction before any
   provider call. Respect the directory denylist in both inject and learn paths.
 - **Recursion guard.** Anything that spawns an agent CLI sets `GARUNA_SKIP=1`,

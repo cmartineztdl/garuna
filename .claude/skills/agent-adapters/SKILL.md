@@ -19,11 +19,24 @@ the wrong package.
 
 | garuna step | Claude Code | OpenCode V2 |
 |---|---|---|
-| Inject per prompt | `UserPromptSubmit` → `hookSpecificOutput.additionalContext` | `ctx.session.hook("prompt")` to retrieve and cache per session, then `ctx.session.hook("context")` to push onto `event.system` |
-| Core set at start (optional) | `SessionStart` (stdout / additionalContext) | first `context` call for the session |
-| Learn | `Stop` (turn end) or `SessionEnd` (spawn **detached**, since the budget is about 1.5 s) | `ctx.event.subscribe` → `session.idle` or `session.execution.succeeded` (debounced), plus `session.compaction.started` |
-| Transcript source | `transcript_path` JSONL (internal format, may lag) and `last_assistant_message` on Stop | `ctx.session.context({ sessionID })` (typed messages) |
-| Recursion guard | env `GARUNA_SKIP=1` checked first | same, and also skip sessions garuna created itself |
+| Inject per prompt | `UserPromptSubmit` → local server `/api/inject` (800 ms), falling back to in-process → `hookSpecificOutput.additionalContext` | `session.hook("prompt")` retrieves into a per-session cache, then `session.hook("context")` pushes it onto `event.system` |
+| Always-on rules | `SessionStart` → `alwaysBlock` as additionalContext (also auto-starts `garuna serve`) | pushed in `context` on every request |
+| Learn | `SessionEnd` → detached `garuna learn --transcript` (1.5 s delay: transcript writes lag) | `session.hook("experimental.idle")`, debounced 2 min, plus flush on dispose → turns snapshot → detached `garuna learn --turns-file` |
+| Transcript source | `transcript_path` JSONL (internal format, parsed defensively) | `ctx.session.context({ sessionID })` (typed messages) |
+| Recursion guard | env `GARUNA_SKIP=1` checked first | same, at plugin setup |
+
+What we verified live (2026-12-20): Claude Code via `claude -p --plugin-dir
+packages/adapter-claude`, and OpenCode 2.5.1 via `opencode --standalone run`
+with a project-local `.opencode/plugins/garuna.ts` shim. Repeat the
+`release` skill's smoke checklist after any adapter change.
+
+Lessons from that run:
+
+- **OpenCode kills the process right after `run`.** An in-process LLM call on
+  dispose never finishes, so hand work to a detached process.
+- **Plugin `ctx.session.context()` returns `SessionMessageInfo[]`.** User
+  messages have `.text`. Assistant messages have `.content[]`, with `text`,
+  `reasoning` and `tool` parts.
 
 Details, payloads and caveats:
 

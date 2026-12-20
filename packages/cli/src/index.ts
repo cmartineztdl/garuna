@@ -264,8 +264,9 @@ async function main(argv: string[]): Promise<void> {
     case "edit": {
       const g = Garuna.open({ llm: null });
       const id = resolveId(g, pos[0] ?? fail("usage: garuna edit <id>"));
-      const editor = process.env.VISUAL ?? process.env.EDITOR ?? "vi";
-      spawnSync(editor, [g.store.pathFor(id)], { stdio: "inherit" });
+      // $EDITOR may carry arguments (e.g. "code -w").
+      const [editor, ...editorArgs] = (process.env.VISUAL ?? process.env.EDITOR ?? "vi").split(/\s+/).filter(Boolean);
+      spawnSync(editor!, [...editorArgs, g.store.pathFor(id)], { stdio: "inherit" });
       try {
         g.store.get(id);
         g.store.log({ type: "edited", id, via: "cli" });

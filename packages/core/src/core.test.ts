@@ -152,3 +152,16 @@ describe("always-on rules", () => {
     expect(block).not.toContain("Reply in Spanish.");
   });
 });
+
+describe("selfCommand", () => {
+  test("re-invokes the running script, even through an extensionless symlink", async () => {
+    const { selfCommand } = await import("./daemon");
+    const saved = process.argv[1];
+    const { symlinkSync } = await import("node:fs");
+    const link = `${tempDir()}/garuna`;
+    symlinkSync(import.meta.path, link);
+    process.argv[1] = link;
+    expect(selfCommand()).toEqual([process.execPath, link]);
+    process.argv[1] = saved!;
+  });
+});

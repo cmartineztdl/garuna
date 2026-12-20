@@ -66,5 +66,7 @@ export function spawnDetached(argv: string[], env: Record<string, string | undef
 /** The command that re-invokes this same CLI (works for linked, installed and source runs). */
 export function selfCommand(): string[] {
   const script = process.argv[1];
-  return script && /\.(ts|js|mjs)$/.test(script) ? [process.execPath, script] : [process.execPath];
+  // Compiled binaries have no separate script; source/linked runs (incl. symlinks without extension) do.
+  const isScript = !!script && script !== process.execPath && existsSync(script) && !script.startsWith("/$bunfs");
+  return isScript ? [process.execPath, script] : [process.execPath];
 }

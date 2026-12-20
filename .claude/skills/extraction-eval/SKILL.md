@@ -9,15 +9,14 @@ Any change to the extractor prompt, a provider, a threshold or the embedding mod
 **must** come with an eval run whose numbers are reported in the PR or the
 conversation. Do not tune by feel.
 
-## Fixtures (`packages/core/eval/fixtures/`)
+## Fixtures (`packages/core/eval/fixtures/`: `retrieval.ts`, `extraction.ts`)
 
 All fixtures are synthetic. Never copy real transcripts in, even redacted ones.
 
-- `transcripts/<case>.jsonl`: a reduced transcript in the same shape core
-  produces after reduction and redaction.
-- `transcripts/<case>.expected.json`: the expected lessons
-  `[{ text, scope, mustContain: [...] }]`, or `[]` for "nothing to learn".
-- `retrieval/<case>.json`: `{ notes: [...], prompt, expectedIds: [...] }`.
+- `extraction.ts`: `CASES` of `{ name, turns, expect: [{ mustContain, scope, always? }], forbid? }`.
+  `expect: []` means "nothing to learn".
+- `retrieval.ts`: `NOTES` (key → rule) and `CASES` (`{ prompt, expect: [keys] }`),
+  mixing English and Spanish. Prompts with `expect: []` are negatives.
 
 Cover at least:
 
@@ -38,15 +37,28 @@ Cover at least:
 - **Calibration**: precision of lessons with confidence ≥ threshold. The
   auto-write threshold is the lowest value that keeps auto-written precision
   ≥ 0.9.
-- **Retrieval**: recall@k and the noise rate (injected notes not in
-  `expectedIds`), plus p50 and p95 latency, warm and cold.
+- **Retrieval**: precision, recall, F0.5 (precision-weighted, because noise
+  costs context on every prompt), negatives with noise, and p50 and p95
+  latency.
 
 ## Running
 
-`bun run eval` (in `packages/core`) runs every provider configured in
-`eval.config.json`. LLM outputs vary, so run each extraction case N=3 times and
-report the mean and the worst case. Record results in `packages/core/eval/RESULTS.md`
-(date, provider, model, prompt hash, metrics) so changes can be compared over time.
+In `packages/core`:
+
+- `bun run eval:retrieval [--model <id>] [--record]` runs locally for free. It
+  drives the real Store → NoteIndex → `retrieve()` path and sweeps `zMin`.
+- `bun run eval:extraction [--runs 3] [--record]` uses the extractor in the
+  active config (`GARUNA_CONFIG`). Point it at a nonexistent path to use the
+  defaults (`claude-cli:haiku`). **It calls a real model: ask the user
+  first.**
+
+LLM outputs vary, so use 3 runs for anything you record. `--record` appends to
+`eval/RESULTS.md` (date, provider, prompt version and hash, metrics). Compare
+against the previous entry before claiming an improvement.
+
+Current baselines: retrieval P 0.80 / R 0.50 at `zMin` 2.5, and extraction
+P 1.00 / R 1.00 on 8 cases. The extraction fixture is too easy, so add a hard
+case whenever a real failure shows up.
 
 ## Extraction prompt rules
 
@@ -57,5 +69,8 @@ report the mean and the worst case. Record results in `packages/core/eval/RESULT
 - Each lesson is imperative and self-contained, with at most 3 sentences and no
   file paths unless the path is the rule itself.
 - A one-off fix is not a lesson.
-- Keep the prompt in `packages/core/src/extract/prompt.ts`, versioned and
-  hashed, and log the hash with every extraction event.
+- The prompt lives in `packages/core/src/extract.ts` (`EXTRACT_SYSTEM`). Bump
+  `EXTRACT_PROMPT_VERSION` on every change; the version is logged with every
+  `learned` event.
+- The `always` tag is for topic-free behaviour preferences only (see
+  `memory-format`).

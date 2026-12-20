@@ -10,29 +10,42 @@ description: Version, build and publish garuna (npm packages, Claude Code plugin
 | Artifact | Source | Channel |
 |---|---|---|
 | `garuna` CLI and core | `packages/cli`, `packages/core` | npm (`bunx garuna …`) |
-| Claude Code plugin | `packages/adapter-claude` | marketplace in this repo (`.claude-plugin/marketplace.json`) |
-| OpenCode plugin | `packages/adapter-opencode` | npm, listed in `opencode.json` `"plugins"` |
+| Claude Code plugin | `packages/adapter-claude` | marketplace at repo root (`.claude-plugin/marketplace.json`, source `./packages/adapter-claude`) |
+| OpenCode plugin | `packages/adapter-opencode` (`@garuna/opencode`) | `garuna init --opencode` writes a single-file shim, or npm and `opencode.json` `"plugins"` |
 
 All packages share **one version** (lockstep), and the plugin's `plugin.json`
-`version` and the marketplace entry must match it. Add a check script that fails
-when they drift.
+`version` and the marketplace entry must match it.
+`bun scripts/check-versions.ts` fails when they drift, and CI runs it.
+
+Not yet on npm. Packages import TypeScript sources through `workspace:*`.
+Before the first npm release, bundle the CLI (`bun build --target bun`) or
+publish every package with real version ranges.
 
 ## Dogfood locally (always before a release)
 
-Use a **throwaway store** so experiments never touch real memories:
+Use a **throwaway store** so experiments never touch real memories. Sandbox
+everything: store, config, port, Claude config dir, and XDG config.
 
 ```sh
-export GARUNA_STORE=$(mktemp -d)      # or a fixed ~/.local/share/garuna-dev
-bun install && bun test
-bun run packages/cli/src/index.ts doctor
+L=$(mktemp -d); mkdir -p $L/bin $L/proj
+printf '#!/bin/bash\nexec bun %s/packages/cli/src/index.ts "$@"\n' "$PWD" > $L/bin/garuna && chmod +x $L/bin/garuna
+echo '{"storePath":"'$L'/store","server":{"port":47911},"learn":{"minUserMessages":1}}' > $L/config.json
+export PATH=$L/bin:$PATH GARUNA_CONFIG=$L/config.json
+bun install && bun run test && bun run typecheck && bun scripts/check-versions.ts
+claude plugin validate . && claude plugin validate ./packages/adapter-claude
 
 # Claude Code, without installing:
-claude --plugin-dir ./packages/adapter-claude
-claude plugin validate ./packages/adapter-claude
-
-# OpenCode: point a project at the local dir (must be a directory, not a file)
-#   opencode.json → { "plugins": ["/abs/path/to/garuna/packages/adapter-opencode"] }
+(cd $L/proj && git init -q && claude -p --model haiku --plugin-dir "$OLDPWD/packages/adapter-claude" "…")
+# OpenCode, private server, project-local shim:
+mkdir -p $L/proj/.opencode/plugins
+echo "export { default } from \"$PWD/packages/adapter-opencode/src/plugin.ts\";" > $L/proj/.opencode/plugins/garuna.ts
+(cd $L/proj && opencode --standalone run --archived "…")
+# Marketplace install without touching the real ~/.claude:
+CLAUDE_CONFIG_DIR=$L/claude-home claude plugin marketplace add "$PWD" && CLAUDE_CONFIG_DIR=$L/claude-home claude plugin install garuna@garuna
 ```
+
+Afterwards, stop only the `garuna serve` that the hooks started
+(`lsof -t -iTCP:47911 -sTCP:LISTEN`).
 
 Smoke checklist:
 
@@ -43,11 +56,14 @@ Smoke checklist:
 3. A lesson learned in Claude is injected in OpenCode, and the reverse.
 4. A denylisted directory produces no inject events and no learn events.
 5. A hook failure, such as a corrupted index, doesn't break either agent.
-6. With `GARUNA_SKIP=1` set, hooks do nothing (recursion guard).
+6. With `GARUNA_SKIP=1` set, hooks do nothing (recursion guard), and the
+   extractor's own `claude -p` runs produce no `injected` events.
+7. Notes tagged `always` reach both agents (use a canary such as "end every
+   reply with GARUNA-OK").
 
 ## Releasing
 
-1. All of the following must pass: `bun test`, typecheck, lint,
+1. All of the following must pass: `bun run test`, `bun run typecheck`,
    `claude plugin validate`, the version-drift check, and the eval when the
    extractor or retrieval changed (`extraction-eval`).
 2. Bump the version in lockstep, and update `CHANGELOG.md` from Conventional
