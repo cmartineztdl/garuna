@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { claudeSettingsPath, handleHook, type HookEvent, updateSettingsFile, withGaruna, withoutGaruna } from "@garuna/adapter-claude";
@@ -50,7 +50,8 @@ Setup
 
 Internal
   hook claude <session-start|user-prompt-submit|session-end>   Claude Code hook entrypoint (stdin JSON)
-  learn --agent A --transcript PATH --session ID --cwd DIR     Extract lessons from a session
+  learn --agent A --session ID --cwd DIR (--transcript PATH | --turns-file PATH | stdin)
+                                                              Extract lessons from a session
 `;
 
 const out = (s = ""): void => {
@@ -84,21 +85,17 @@ async function readStdin(): Promise<string> {
   return await new Response(Bun.stdin.stream()).text();
 }
 
-function opencodePluginShim(): { path: string; content: string } {
-  const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "plugins", "garuna");
-  return {
-    path: dir,
-    content: JSON.stringify({ name: "garuna-opencode-shim", private: true, type: "module", exports: { ".": "./index.ts" } }, null, 2),
-  };
+/** OpenCode auto-discovers single-file plugins in ~/.config/opencode/plugins/. */
+function opencodePluginPath(): string {
+  return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode", "plugins", "garuna.ts");
 }
 
 function installOpencode(): string {
   const entry = fileURLToPath(import.meta.resolve("@garuna/opencode"));
-  const { path: dir, content } = opencodePluginShim();
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "package.json"), content + "\n");
-  writeFileSync(join(dir, "index.ts"), `// Installed by \`garuna init --opencode\`. Remove with \`garuna uninstall --opencode\`.\nexport { default } from ${JSON.stringify(entry)};\n`);
-  return dir;
+  const file = opencodePluginPath();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `// Installed by \`garuna init --opencode\`. Remove with \`garuna uninstall --opencode\`.\nexport { default } from ${JSON.stringify(entry)};\n`);
+  return file;
 }
 
 async function main(argv: string[]): Promise<void> {
@@ -136,6 +133,7 @@ async function main(argv: string[]): Promise<void> {
       opencode: { type: "boolean" },
       agent: { type: "string" },
       transcript: { type: "string" },
+      "turns-file": { type: "string" },
       session: { type: "string" },
       delay: { type: "string" },
       json: { type: "boolean" },
@@ -173,7 +171,7 @@ async function main(argv: string[]): Promise<void> {
         out(`removed  Claude Code hooks from ${p}`);
       }
       if (o.opencode) {
-        rmSync(opencodePluginShim().path, { recursive: true, force: true });
+        rmSync(opencodePluginPath(), { force: true });
         out("removed  OpenCode plugin");
       }
       out("Your memory was not touched.");
@@ -191,7 +189,10 @@ async function main(argv: string[]): Promise<void> {
       try {
         let turns;
         if (o.transcript) turns = readClaudeTranscript(o.transcript);
-        else turns = JSON.parse(await readStdin());
+        else if (o["turns-file"]) {
+          turns = JSON.parse(readFileSync(o["turns-file"], "utf8"));
+          rmSync(o["turns-file"], { force: true });
+        } else turns = JSON.parse(await readStdin());
         const res = await g.learnSession({ turns, cwd, agent: o.agent!, session: o.session! });
         if (res.skipped) out(`skipped: ${res.skipped}`);
         for (const { lesson, outcome } of res.lessons)
@@ -200,7 +201,7 @@ async function main(argv: string[]): Promise<void> {
         g.store.log({ type: "learn-error", agent: o.agent, session: o.session, error: (e as Error).message });
         throw e;
       } finally {
-        g.store.setState(lockKey, { at: 0 });
+        g.store.deleteState(lockKey);
         g.close();
       }
       return;
@@ -351,7 +352,8 @@ async function main(argv: string[]): Promise<void> {
       const viaSettings = existsSync(settings) && readFileSync(settings, "utf8").includes("garuna hook claude");
       const viaPlugin = existsSync(settings) && /"garuna@[^"]+"\s*:\s*true/.test(readFileSync(settings, "utf8"));
       lines.push(`${viaSettings || viaPlugin ? "ok  " : "--  "} claude code   ${viaPlugin ? "plugin enabled" : viaSettings ? "hooks in settings.json" : "not connected"}`);
-      lines.push(`${existsSync(opencodePluginShim().path) ? "ok  " : "--  "} opencode      ${existsSync(opencodePluginShim().path) ? opencodePluginShim().path : "not connected (garuna init --opencode)"}`);
+      const oc = opencodePluginPath();
+      lines.push(`${existsSync(oc) ? "ok  " : "--  "} opencode      ${existsSync(oc) ? oc : "not connected (garuna init --opencode)"}`);
       lines.push(`${Bun.which("garuna") ? "ok  " : "FAIL"} PATH          ${Bun.which("garuna") ?? "garuna is not on PATH; hooks cannot run"}`);
       for (const l of lines) out(l);
       g.close();

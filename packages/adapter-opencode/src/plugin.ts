@@ -1,6 +1,6 @@
-import { appendFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { Garuna, type Turn } from "@garuna/core";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { Garuna, spawnDetached, type Turn } from "@garuna/core";
 import { Plugin } from "@opencode/plugin";
 
 export const AGENT = "opencode";
@@ -94,11 +94,23 @@ export default Plugin.define({
       }),
     );
 
-    // 3. Learn when a session has been idle for a while (debounced per session).
+    // 3. Learn when a session has been idle for a while (debounced per session), and on shutdown.
+    // Extraction is slow and OpenCode may exit right after `run`, so snapshot the turns and hand
+    // them to a detached `garuna learn` (same as the Claude adapter). In-process only as a fallback.
     const learn = async (sessionID: string) => {
       try {
         const messages: readonly AnyMessage[] = await ctx.session.context({ sessionID: sessionID as never });
-        await garuna.learnSession({ turns: toTurns(messages), cwd, agent: AGENT, session: sessionID });
+        const turns = toTurns(messages);
+        if (!turns.some((t) => t.role === "user")) return;
+        const bin = Bun.which("garuna");
+        if (bin) {
+          const file = join(garuna.config.storePath, "state", `turns-${AGENT}-${sessionID.replace(/[^\w-]/g, "_")}.json`);
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, JSON.stringify(turns), { mode: 0o600 });
+          spawnDetached([bin, "learn", "--agent", AGENT, "--session", sessionID, "--cwd", cwd, "--turns-file", file]);
+        } else {
+          await garuna.learnSession({ turns, cwd, agent: AGENT, session: sessionID });
+        }
       } catch (err) {
         logError(garuna, err);
       }

@@ -28,7 +28,7 @@ export const DEFAULT_RETRIEVAL: RetrievalOptions = {
   zMin: 2.5,
   lexWeight: 0.5,
   smallPool: 8,
-  smallPoolMinScore: 0.83,
+  smallPoolMinScore: 0.8,
   maxInjectChars: 2000,
   projectBoost: 0.25,
   maxPromptChars: 2000,
@@ -75,9 +75,10 @@ export async function retrieve(
       const shared = [...contentStems(`${note.body} ${note.tags.join(" ")}`)].filter((w) => qStems.has(w)).length;
       const project = note.scope.startsWith("project:") ? opts.projectBoost : 0;
       const z = (score - mean) / sd + opts.lexWeight * Math.min(shared, 2) + project;
-      return { id: note.id, scope: note.scope, body: note.body, cos: score, z };
+      return { id: note.id, scope: note.scope, body: note.body, cos: score, z, shared };
     })
-    .filter((r) => r.cos >= opts.minScore && (small ? r.cos >= opts.smallPoolMinScore : r.z >= opts.zMin))
+    // Small pools: z-scores are meaningless, so require a high cosine AND a shared word (or a very high cosine).
+    .filter((r) => r.cos >= opts.minScore && (small ? r.cos >= opts.smallPoolMinScore && (r.shared > 0 || r.cos >= 0.9) : r.z >= opts.zMin))
     .sort((a, b) => b.z - a.z)
     .slice(0, opts.topK)
     .map(({ id, scope, body, cos }) => ({ id, scope, body, score: cos }));

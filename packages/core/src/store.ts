@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Note, type NoteMeta, NoteParseError, parseNote, serializeNote, type Status } from "./note";
 import { ulid } from "./ulid";
@@ -133,6 +133,10 @@ export class Store {
   setState(key: string, value: unknown): void {
     mkdirSync(join(this.root, "state"), { recursive: true });
     writeFileSync(join(this.root, "state", `${safeKey(key)}.json`), JSON.stringify(value));
+  }
+
+  deleteState(key: string): void {
+    rmSync(join(this.root, "state", `${safeKey(key)}.json`), { force: true });
   }
 
   log(event: StoreEvent): void {
