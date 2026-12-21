@@ -2,11 +2,11 @@ import { tmpdir } from "node:os";
 import { z } from "zod";
 import type { ProviderConfig } from "./config";
 
-export const EXTRACT_PROMPT_VERSION = "6";
+export const EXTRACT_PROMPT_VERSION = "8";
 
 export const EXTRACT_SYSTEM = `You maintain a long-term memory of a software developer's preferences and corrections, learned from their sessions with AI coding agents.
 
-Read the session transcript and extract LESSONS: durable, reusable rules the agent should follow in future sessions.
+Read the session transcript and extract LESSONS: durable, reusable rules about HOW THE AGENT WORKS that it should follow in future sessions: how it communicates, which tools and commands it uses, what it must not touch or must ask before doing, how it tests, commits, reviews and ships. A constraint tied to this repository ("don't edit token.ts, the mobile app shares it") is a lesson: keep the exact file, command and service names, do not generalise it.
 
 Lines in square brackets are events, not speech: "[ran: …]", "[edited …]" and "[wrote …]" are the agent's actions; "[failed: …]" is the error an action ended with; "[user rejected the tool call: …]" and "[user interrupted]" mean the user stopped what the agent was doing. A rejection or interruption is a strong sign of a correction: the lesson is what the user wanted instead (often in the text that follows), not the rejected action itself.
 
@@ -20,6 +20,7 @@ Do NOT extract:
 - one-off fixes, bug details, or task-specific instructions that won't recur,
 - anything the assistant said or decided on its own (except DISCOVERIES, below),
 - facts about the code that the agent can read from the repo,
+- product or design decisions about WHAT the project builds: how a screen, page, component, API, data model or architecture should look or behave ("the sidebar stays fixed", "suggestions go in the Inbox, not in the Usage tab", "the export button goes in the toolbar"). Even when stated with "always" or "never", they are requirements of that product and belong in its own documentation, not in the agent's memory. Ask: is this about how the agent should work, or about what the software should be? Only the first is a lesson,
 - secrets, credentials, personal data, or customer data.
 
 Each lesson:

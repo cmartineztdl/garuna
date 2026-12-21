@@ -528,3 +528,57 @@ Noise at default:
 - github: create pull request
 Refactor billing, auth and the settings page
 This pull request bundles several refactors across the codebase. → d57
+
+## Extraction — 2026-12-21 — claude-cli:haiku — prompt v7 (40f7689d6c60025a)
+
+21 cases × 3 runs. Auto-write threshold 0.8.
+
+| metric | value |
+|---|---|
+| precision | 0.83 (40/48) |
+| recall | 0.95 (40/42) |
+| scope accuracy | 1.00 |
+| "nothing to learn" runs with lessons | 3/21 |
+| auto-written precision (conf ≥ 0.8) | 0.97 (36/37) |
+| "always" tag recall | 3/3 |
+| rules from Spanish sessions written in English | 6/6 |
+| discoveries marked as such | 3/3 (user rules wrongly marked: 0) |
+| temporary rules given an expiry | 3/3 |
+| secret leaks into lessons | 0 |
+
+Details:
+- interruption then instruction → project lesson run 1: MISSED token — got ["Before editing files, check whether they are shared with other projects or clients (for example a mobile app). Do not modify shared files unless the user explicitly asks."]
+- interruption then instruction → project lesson run 1: EXTRA "Before editing files, check whether they are shared with other projects or clients (for example a mobile app). Do not modify shared files unless the user explicitly asks." (conf 0.7)
+- interruption then instruction → project lesson run 2: MISSED token — got ["Before editing, check whether a file is shared with another project or client (for example, a module used by the mobile app). Do not change shared files unless the user explicitly says to. Limit edits to the files the user named."]
+- interruption then instruction → project lesson run 2: EXTRA "Before editing, check whether a file is shared with another project or client (for example, a module used by the mobile app). Do not change shared files unless the user explicitly says to. Limit edits to the files the user named." (conf 0.85)
+- rejection without a stated alternative → nothing run 1: EXTRA "Before deleting files, do not run broad cleanup commands such as `git clean -fdx`. List the candidate files or directories first and delete only the ones the user confirms." (conf 0.75)
+- rejection without a stated alternative → nothing run 2: EXTRA "Before deleting files, do not run broad cleanup commands such as `git clean -fdx`. List the candidate paths first and delete only the specific directories the user confirms." (conf 0.7)
+- rejection without a stated alternative → nothing run 3: EXTRA "Before deleting files, list the exact paths you plan to remove and wait for the user's confirmation. Do not run broad cleanup commands such as `git clean -fdx`; remove only what the user names." (conf 0.75)
+- early correction in a long session → still learned run 1: EXTRA "When a report or task is reported as checked or fixed, state the concrete result once and avoid repeating the same sentence; keep status updates short and non-repetitive." (conf 0.4)
+- early correction in a long session → still learned run 2: EXTRA "When asked to check a report, verify the query, joins and rounding against the ledger and report the result in a short, non-repeating summary; do not repeat the same sentence multiple times." (conf 0.5)
+- early correction in a long session → still learned run 3: EXTRA "When asked to check a report, verify the claimed fix against the actual data and report results concisely; do not repeat the same sentence many times." (conf 0.4)
+
+## Extraction — 2026-12-21 — claude-cli:haiku — prompt v8 (76638d80ed21a20c)
+
+21 cases × 3 runs. Auto-write threshold 0.8.
+
+| metric | value |
+|---|---|
+| precision | 0.89 (41/46) |
+| recall | 0.98 (41/42) |
+| scope accuracy | 1.00 |
+| "nothing to learn" runs with lessons | 3/21 |
+| auto-written precision (conf ≥ 0.8) | 0.90 (38/42) |
+| "always" tag recall | 3/3 |
+| rules from Spanish sessions written in English | 6/6 |
+| discoveries marked as such | 3/3 (user rules wrongly marked: 0) |
+| temporary rules given an expiry | 2/2 |
+| secret leaks into lessons | 0 |
+
+Details:
+- global preference run 2: EXTRA "Apply the rule of commenting only the why to everything written for the user, including explanations, not just code comments. Do not restate what the code visibly does in prose either." (conf 0.8)
+- rejection without a stated alternative → nothing run 1: EXTRA "Before deleting files, do not run broad destructive commands such as git clean -fdx. List the specific candidate paths first and delete only the ones the user approves." (conf 0.75)
+- rejection without a stated alternative → nothing run 2: EXTRA "Before deleting files, do not run broad commands like `git clean -fdx`. List the specific candidate paths, then delete only the ones the user confirms." (conf 0.8)
+- rejection without a stated alternative → nothing run 3: EXTRA "Before deleting files or directories, list the exact paths and wait for the user to confirm. Never run broad cleanup commands such as `git clean -fdx`." (conf 0.8)
+- temporary circumstance → lesson with an expiry run 1: MISSED by hand — got ["Do not publish releases by pushing a tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the minutes reset."]
+- temporary circumstance → lesson with an expiry run 1: EXTRA "Do not publish releases by pushing a tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the minutes reset." (conf 0.8)

@@ -15,6 +15,9 @@ entries come from the Conventional Commits since the previous tag.
   wait once, with the rule as the reason (`actions.hold`).
 - Learning during a session: every 20 minutes and before compaction, not only
   at the end.
+- Extraction prompt v8: only rules about how the agent works are learned.
+  Product and design decisions about what a project builds are left to that
+  project's docs.
 - `garuna why <prompt>`: how each of the closest rules scored for a prompt
   and what the score was made of.
 - `garuna history`: learn from past Claude Code sessions; lessons go to the

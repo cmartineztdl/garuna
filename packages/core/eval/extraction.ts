@@ -79,7 +79,7 @@ for (const c of CASES) {
         autoTotal++;
         if (good) autoGood++;
       }
-      if (c.forbid?.some((f) => l.text.includes(f))) leaks++;
+      if (c.forbid?.some((f) => l.text.toLowerCase().includes(f.toLowerCase()))) leaks++;
     });
     if (!c.expect.length && lessons.length) noiseRuns++;
   }

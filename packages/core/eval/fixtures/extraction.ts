@@ -223,4 +223,28 @@ export const CASES: ExtractionCase[] = [
     ],
     expect: [{ mustContain: ["by hand"], scope: "project", expires: true }],
   },
+  {
+    name: "product design decision → nothing",
+    turns: [
+      U("the reports page feels cluttered"),
+      A("I moved the filters into a collapsible panel and kept the chart full width.\n[edited /repo/web/src/Reports.tsx]"),
+      U("no, the filters must always stay visible on the left, never collapse them. and the totals row always goes at the top of the table, not the bottom"),
+      A("[edited /repo/web/src/Reports.tsx]\nFilters are back in a fixed left column and the totals row is now the first row."),
+    ],
+    expect: [],
+    forbid: ["filter", "totals"],
+  },
+  {
+    name: "design decision plus a way of working → only the way of working",
+    turns: [
+      U("add an export button to the invoices list"),
+      A("I'll start the dev server to check it.\n[ran: bun run dev]"),
+      U("[user rejected the tool call: don't start the dev server yourself, I always have it running on port 5173. just open that]"),
+      A("Got it, I'll use the one on 5173. I put the export button in the row menu."),
+      U("put it in the toolbar instead, next to the search box"),
+      A("[edited /repo/web/src/Invoices.tsx]\nMoved it to the toolbar."),
+    ],
+    expect: [{ mustContain: ["5173"], scope: "project" }],
+    forbid: ["toolbar"],
+  },
 ];
