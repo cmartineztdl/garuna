@@ -65,7 +65,6 @@
   .lobe .n { fill: var(--muted); font: 12px system-ui, sans-serif; }
   .fibre path { fill: none; stroke: var(--muted); stroke-opacity: .5; stroke-linecap: round; }
   .fibre.on path { stroke: var(--accent); stroke-opacity: .95; }
-  .fibre .signal { fill: var(--text); }
   .neuron { cursor: pointer; }
   .neuron .float { animation: drift var(--t) ease-in-out var(--d) infinite alternate; }
   .neuron .stubs { transform-box: fill-box; transform-origin: center; animation: sway calc(var(--t) * 1.3) ease-in-out var(--d) infinite alternate; }
@@ -80,7 +79,6 @@
   @keyframes shock { from { transform: scale(1); opacity: .95; } to { transform: scale(4.2); opacity: 0; } }
   @keyframes flash { from { fill: var(--c); } to { fill: var(--text); } }
   .fibre.lit { opacity: 1 !important; } .fibre.lit path { stroke: var(--text); stroke-opacity: .9; }
-  .signal.spark { fill: var(--text); } .signal.idle { fill: var(--accent); opacity: .7; }
   .feed { position: absolute; left: 12px; top: 10px; display: grid; gap: 6px; max-width: min(380px, 70%); pointer-events: none; }
   .feed div { background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--accent); border-radius: 4px; padding: 6px 10px; font-size: 12px; color: var(--muted); animation: arrive .3s ease-out; }
   .feed b { color: var(--accent); } .feed span { display: block; color: var(--text); font-size: 13px; margin-top: 2px; }
@@ -722,8 +720,7 @@ function lobePath(R) {
 
 /**
  * Memory drawn as nervous tissue. A rule is a neuron: it grows with use and glows if it fired
- * this week. Regions are where rules apply. A fibre joins two rules about related things, and
- * the chosen neuron sends signals down its fibres to the ones it is linked to.
+ * this week. Regions are where rules apply. A fibre joins two rules about related things.
  */
 function renderNeurons(list, force) {
   const notes = state.notes.filter((n) => n.meta.status === "active");
@@ -740,12 +737,10 @@ function renderNeurons(list, force) {
   const near = new Set(state.sel ? [state.sel, ...links(state.sel).map((l) => l.id)] : []);
   const lit = (id) => (found ? found.has(id) : state.sel ? near.has(id) : true);
   const go = (id) => { state.sel = state.sel === id ? null : id; state.combine = null; render(); };
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // The same curve whichever end it is drawn from, so a signal can leave from either neuron.
-  const fibre = (l, from = l.a) => {
+  const fibre = (l) => {
     const a = P[l.a], b = P[l.b], dx = b.x - a.x, dy = b.y - a.y, bend = (seeded(l.a + l.b, 11) - 0.5) * 0.5;
     const c = `${(a.x + b.x) / 2 - dy * bend} ${(a.y + b.y) / 2 + dx * bend}`;
-    return from === l.a ? `M${a.x} ${a.y} Q${c} ${b.x} ${b.y}` : `M${b.x} ${b.y} Q${c} ${a.x} ${a.y}`;
+    return `M${a.x} ${a.y} Q${c} ${b.x} ${b.y}`;
   };
   const words = (t) => { const w = t.replace(/[`*#]/g, "").split(/\s+/).slice(0, 4).join(" "); return w.length > 26 ? w.slice(0, 25) + "…" : w; };
   const week = Date.now() - 7 * 86400000;
@@ -754,11 +749,9 @@ function renderNeurons(list, force) {
     L.regions.map((R) => sv("g", { class: `lobe k-${scopeKind(R.scope)}` + (state.sel && byId[state.sel].meta.scope !== R.scope && ![...near].some((id) => byId[id].meta.scope === R.scope) ? " dim" : "") },
       sv("path", { d: lobePath(R) }), sv("text", { x: R.x, y: R.y - R.r - 8, "text-anchor": "middle" }, scopeLabel(R.scope), sv("tspan", { class: "n" }, `  ${R.members.length}`)))),
     sim.map((l) => {
-      const on = state.sel && (l.a === state.sel || l.b === state.sel), d = fibre(l);
-      const from = on ? fibre(l, state.sel) : d;
-      return sv("g", { class: "fibre" + (on ? " on" : state.sel || found ? " dim" : ""), "data-a": l.a, "data-b": l.b, "data-ab": fibre(l, l.a), "data-ba": fibre(l, l.b) },
-        sv("path", { d, "stroke-width": 0.8 + (l.score - 0.86) * 22 }),
-        on && !calm ? sv("circle", { r: 2.6, class: "signal" }, sv("animateMotion", { dur: `${1.4 + seeded(l.a + l.b, 2)}s`, repeatCount: "indefinite", path: from })) : null);
+      const on = state.sel && (l.a === state.sel || l.b === state.sel);
+      return sv("g", { class: "fibre" + (on ? " on" : state.sel || found ? " dim" : ""), "data-a": l.a, "data-b": l.b },
+        sv("path", { d: fibre(l), "stroke-width": 0.8 + (l.score - 0.86) * 22 }));
     }),
     notes.map((n) => {
       const id = n.meta.id, u = usage(id), r = Math.min(15, 6.5 + 2.4 * Math.sqrt(u?.total ?? 0)), kind = scopeKind(n.meta.scope), k = links(id).length;
@@ -800,7 +793,7 @@ function renderNeurons(list, force) {
     ? [h("button", { class: "linkbtn", onclick: () => go(sel.meta.id) }, "← Whole memory"), focusPane(sel, byId, links, (id) => { state.sel = id; state.combine = null; render(); })]
     : [h("div", { class: "card" },
         h("div", { class: "body" }, `${notes.length} rules, ${sim.length} links between them.`),
-        h("div", { class: "muted", style: "margin-top:6px" }, "Each neuron is a rule. Hover one to read it, click it to open it and see its signals travel to the rules it is linked to. Scroll to zoom, drag to move."),
+        h("div", { class: "muted", style: "margin-top:6px" }, "Each neuron is a rule. Hover one to read it, click it to open it and light up the rules it is linked to. Scroll to zoom, drag to move."),
         h("div", { class: "legend" },
           h("span", {}, h("i", { class: "soma-s" }), h("i", { class: "soma-l" }), "bigger: used more often"),
           h("span", {}, h("i", { class: "glow" }), "glowing: used this week"),
@@ -818,17 +811,7 @@ function renderNeurons(list, force) {
   for (const [id, f] of Object.entries(state.firing)) if (f.until > Date.now()) fire(id, f, true);
 }
 
-/** One signal travelling a fibre once. */
-function signal(svg, path, cls, seconds) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const move = sv("animateMotion", { dur: `${seconds}s`, begin: "indefinite", fill: "freeze", path });
-  const dot = sv("circle", { r: cls === "spark" ? 3.4 : 2, class: "signal " + cls }, move);
-  svg.append(dot);
-  move.beginElement();
-  setTimeout(() => dot.remove(), seconds * 1000 + 60);
-}
-
-/** A rule was just put into an agent's context: its neuron fires and sends signals to the ones it is linked to. */
+/** A rule was just put into an agent's context: its neuron fires and its fibres light up. */
 function fire(id, f, again) {
   const svg = document.querySelector(".tissue"), el = svg?.querySelector(`.neuron[data-id="${id}"]`);
   if (!el) return;
@@ -837,7 +820,6 @@ function fire(id, f, again) {
   if (again) return;
   for (const g of svg.querySelectorAll(`.fibre[data-a="${id}"], .fibre[data-b="${id}"]`)) {
     g.classList.add("lit"); setTimeout(() => g.classList.remove("lit"), 2600);
-    for (const delay of [0, 500, 1000]) setTimeout(() => signal(svg, g.dataset.a === id ? g.dataset.ab : g.dataset.ba, "spark", 1.3), delay);
   }
   const n = state.notes.find((x) => x.meta.id === id), feed = document.querySelector(".feed");
   if (!n || !feed) return;
@@ -848,7 +830,7 @@ function fire(id, f, again) {
   setTimeout(() => line.remove(), 9000);
 }
 
-/** Watches for injections while the neurons are on screen, and keeps a few idle signals moving. */
+/** Watches for injections while the neurons are on screen. */
 async function pulse() {
   if (document.hidden || state.tab !== "active" || state.view === "list" || !document.querySelector(".tissue")) return;
   try {
@@ -858,14 +840,6 @@ async function pulse() {
   } catch {}
 }
 setInterval(pulse, 2000);
-setInterval(() => {
-  const svg = document.querySelector(".tissue");
-  if (document.hidden || !svg || state.sel) return;
-  const fibres = svg.querySelectorAll(".fibre:not(.dim)");
-  if (!fibres.length) return;
-  const g = fibres[Math.floor(Math.random() * fibres.length)];
-  signal(svg, Math.random() < 0.5 ? g.dataset.ab : g.dataset.ba, "idle", 2.4);
-}, 900);
 
 function render(force) {
   renderNav();
