@@ -91,12 +91,12 @@ export async function handleHook(
       case "session-start": {
         if (!deps.garuna) await ensureServer(cfg, spawn);
         // After compaction or /clear the model no longer has earlier injections: allow them again.
-        if (input.session_id && (input.source === "compact" || input.source === "clear")) {
-          if (deps.garuna) deps.garuna().resetSession(input.session_id);
-          else await callServer(cfg, "/api/session/reset", { session: input.session_id }, 300);
-        }
+        const lost = input.session_id && (input.source === "compact" || input.source === "clear") ? input.source : null;
+        if (lost && !deps.garuna) await callServer(cfg, "/api/session/reset", { session: input.session_id }, 300);
         const g = deps.garuna?.() ?? Garuna.open({ config: cfg, llm: null });
         try {
+          // Done here too, on disk: it must not depend on the server being up.
+          if (lost) g.resetSession(input.session_id!, lost);
           if (input.session_id && input.transcript_path && !isDenied(cwd, cfg.privacy.denylist))
             trackSession(g.store, { agent: AGENT, session: input.session_id, transcript: input.transcript_path, cwd });
           // Learn from earlier sessions that never reached a clean SessionEnd (killed terminal, crash).

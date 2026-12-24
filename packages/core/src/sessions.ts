@@ -67,3 +67,31 @@ export function staleSessions(store: Store, agent: string, opts: { idleMs: numbe
   }
   return out.sort((a, b) => a.seen - b.seen).slice(0, opts.limit ?? 3);
 }
+
+/**
+ * The notes a session was already given, so it is not given them twice. Kept on disk, not in
+ * the server's memory: a restarted server or a cold hook process must not forget it. Ids only,
+ * never prompt text. Cleared when the agent loses its context (compaction, /clear) and dropped
+ * after a week without activity, so the folder does not grow.
+ */
+const GIVEN = "given-";
+export const GIVEN_MAX_AGE_MS = 7 * 24 * 3600_000;
+
+export function givenTo(store: Store, session: string): Set<string> {
+  return new Set(store.getState<{ ids: string[] }>(GIVEN + session)?.ids ?? []);
+}
+
+export function recordGiven(store: Store, session: string, ids: Iterable<string>, now = Date.now()): void {
+  store.setState(GIVEN + session, { ids: [...ids], at: now });
+}
+
+export function forgetGiven(store: Store, session: string): void {
+  store.deleteState(GIVEN + session);
+}
+
+/** Drops the records of sessions not seen for `maxAgeMs`. Returns how many. */
+export function pruneGiven(store: Store, now = Date.now(), maxAgeMs = GIVEN_MAX_AGE_MS): number {
+  const old = store.listState<{ at?: number }>(GIVEN).filter((e) => now - (e.value.at ?? 0) > maxAgeMs);
+  for (const e of old) store.deleteState(e.key);
+  return old.length;
+}

@@ -5,6 +5,7 @@ import { ConfigSchema } from "./config";
 import { Garuna } from "./engine";
 import type { LLM } from "./extract";
 import { triggerHit } from "./retrieve";
+import { GIVEN_MAX_AGE_MS, givenTo, pruneGiven, recordGiven } from "./sessions";
 import { computeStats, spread } from "./stats";
 import { FakeEmbedder, tempDir } from "./testing";
 
@@ -289,5 +290,41 @@ describe("the cost of running it", () => {
     expect(Math.abs(st.sessions.find((s) => s.session === "old")!.tokens - s1.tokens)).toBeLessThanOrEqual(2);
     expect(st.perSession).toMatchObject({ chars: { median: s1.chars, max: s1.chars }, notes: { mean: 1 } });
     expect(st).toMatchObject({ sessionCount: 2, injectedTokens: st.sessions.reduce((a, s) => a + s.tokens, 0), injectedChars: 2 * s1.chars, injectedWords: 2 * s1.words });
+  });
+});
+
+describe("a rule is given once per session", () => {
+  test("also after the server restarts or when a cold process answers, until the agent loses its context", async () => {
+    const cfg = config();
+    const cwd = repo();
+    const a = open(null, cfg);
+    const n = a.store.create({ body: "Run the tests with bun test, never with jest.", scope: "global" });
+    const ask = (g: Garuna) => g.inject({ prompt: "run the tests with bun", cwd, agent: "claude-code", session: "s1", dedupe: true });
+    expect(await ask(a)).toContain("bun test");
+    expect(await ask(a)).toBe("");
+
+    const b = open(null, cfg); // a new process on the same store
+    expect(await ask(b)).toBe("");
+    expect((await b.injectAction({ tool: "Bash", input: { command: "bun test" }, cwd, agent: "claude-code", session: "s1" })).block).toBe("");
+    expect([...givenTo(b.store, "s1")]).toEqual([n.meta.id]);
+    expect(await b.inject({ prompt: "run the tests with bun", cwd, agent: "claude-code", session: "s2", dedupe: true })).toContain("bun test");
+
+    b.resetSession("s1", "compact");
+    expect(b.store.events().at(-1)).toMatchObject({ type: "session-reset", session: "s1", why: "compact" });
+    expect(await ask(a)).toContain("bun test"); // the first process sees the reset too
+  });
+
+  test("the record of a session not seen for a week is dropped, so the folder does not grow", () => {
+    const g = open(null);
+    const now = Date.now();
+    recordGiven(g.store, "old", ["A"], now - GIVEN_MAX_AGE_MS - 1000);
+    recordGiven(g.store, "recent", ["B"], now - 3600_000);
+    expect(pruneGiven(g.store, now)).toBe(1);
+    expect(givenTo(g.store, "old").size).toBe(0);
+    expect([...givenTo(g.store, "recent")]).toEqual(["B"]);
+    // Every session start prunes.
+    recordGiven(g.store, "older", ["C"], now - 2 * GIVEN_MAX_AGE_MS);
+    g.alwaysBlock(repo(), { agent: "claude-code", session: "new" });
+    expect(g.store.listState("given-").map((e) => e.key)).toEqual(["given-recent"]);
   });
 });

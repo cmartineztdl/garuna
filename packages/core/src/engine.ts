@@ -8,6 +8,7 @@ import { activate, addExamples, type LearnInput, type LearnResult, learn } from 
 import { isDenied } from "./privacy";
 import { type Scored, countWords, explain, formatBlock, inject } from "./retrieve";
 import { isExpired, REJECT_REASONS, type RejectReason, type Status } from "./note";
+import { forgetGiven, givenTo, pruneGiven, recordGiven } from "./sessions";
 import { Store, type StoredNote } from "./store";
 import { clearSuggestions, proposeCombined, type TidyResult, type Translation, tidy, translateNotes } from "./tidy";
 
@@ -62,9 +63,8 @@ class Bounded<V> extends Map<string, V> {
 export class Garuna {
   readonly store: Store;
   readonly index: NoteIndex;
-  /** Per session, in memory only (never on disk): last topical prompt, and notes already injected. */
+  /** Per session, in memory only (never on disk): the last topical prompt. */
   private lastPrompt = new Bounded<string>();
-  private injected = new Bounded<Set<string>>();
   private alwaysLogged = new Bounded<boolean>();
 
   constructor(
@@ -93,7 +93,7 @@ export class Garuna {
     const ctx = detectContext(input.cwd);
     const scopes = scopesFor(ctx);
     const sid = input.session;
-    const seen = sid && input.dedupe ? (this.injected.get(sid) ?? new Set<string>()) : undefined;
+    const seen = sid && input.dedupe ? givenTo(this.store, sid) : undefined;
     const { block, items, usedPrev } = await inject(
       input.prompt,
       scopes,
@@ -104,10 +104,7 @@ export class Garuna {
     if (sid) {
       // A prompt becomes the context for the next one unless it had to borrow this one.
       if (!usedPrev && input.prompt.trim()) this.lastPrompt.set(sid, input.prompt.trim().slice(0, 500));
-      if (seen) {
-        for (const r of items) seen.add(r.id);
-        this.injected.set(sid, seen);
-      }
+      if (seen && items.length) recordGiven(this.store, sid, [...seen, ...items.map((r) => r.id)]);
     }
     return block;
   }
@@ -150,7 +147,7 @@ export class Garuna {
     this.store.archiveExpired();
     await this.index.sync();
     const sid = input.session;
-    const seen = sid ? (this.injected.get(sid) ?? new Set<string>()) : new Set<string>();
+    const seen = sid ? givenTo(this.store, sid) : new Set<string>();
     const ctx = detectContext(input.cwd);
     const { block, items } = await inject(
       text,
@@ -159,18 +156,19 @@ export class Garuna {
       { agent: input.agent, session: sid, exclude: seen, via: "action", tool: input.tool.slice(0, 80), project: ctx.project, also: actionTriggerText(input.tool, input.input) },
       { ...this.config.retrieval, calMin: this.config.actions.calMin, lexWeight: this.config.actions.lexWeight },
     );
-    if (sid && items.length) {
-      for (const r of items) seen.add(r.id);
-      this.injected.set(sid, seen);
-    }
+    if (sid && items.length) recordGiven(this.store, sid, [...seen, ...items.map((r) => r.id)]);
     const hold = block !== "" && holdsTool(input.tool, this.config.actions.hold);
     return { block, hold, notice: hold ? `${HOLD_NOTICE}\n${block}` : "" };
   }
 
-  /** Forget what this session was given (after compaction or /clear the agent no longer has it). */
-  resetSession(session: string): void {
-    this.injected.delete(session);
+  /**
+   * Forget what this session was given (after compaction or /clear the agent no longer has it).
+   * `why` is logged, so rules given again for that reason can be told from the rest.
+   */
+  resetSession(session: string, why?: string): void {
+    forgetGiven(this.store, session);
     this.lastPrompt.delete(session);
+    if (why) this.store.log({ type: "session-reset", session, why });
   }
 
   /**
@@ -180,6 +178,7 @@ export class Garuna {
    */
   alwaysBlock(cwd: string, who?: { agent: string; session?: string }): string {
     if (isDenied(cwd, this.config.privacy.denylist)) return "";
+    pruneGiven(this.store);
     const scopes = new Set(scopesFor(detectContext(cwd)));
     const notes = this.store.list().notes.filter((n) => n.meta.status === "active" && n.meta.tags.includes(ALWAYS_TAG) && scopes.has(n.meta.scope) && !isExpired(n.meta));
     // Logged once per session and process, so the dashboards can count always-rules too.
