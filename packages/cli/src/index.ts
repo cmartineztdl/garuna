@@ -395,9 +395,12 @@ async function main(argv: string[]): Promise<void> {
       out(`  notes           ${Object.entries(st.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}`);
       const k = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
       out(`\nCost of running it`);
-      const per = (n: number) => k(Math.round(n / Math.max(1, st.sessionCount)));
       out(`  injected        ${k(st.injectedChars)} characters, ${k(st.injectedWords)} words, ~${k(st.injectedTokens)} tokens (characters / 4) into ${st.sessionCount} sessions`);
-      if (st.sessionCount) out(`  per session     ${per(st.injectedChars)} characters, ${per(st.injectedWords)} words, ~${per(st.injectedTokens)} tokens`);
+      if (st.perSession) {
+        out(`  per session     ${"".padEnd(14)}${["mean", "median", "p75", "p90", "p95", "max"].map((c) => c.padStart(8)).join("")}`);
+        for (const [label, d] of [["characters", st.perSession.chars], ["words", st.perSession.words], ["tokens (est.)", st.perSession.tokens], ["rules given", st.perSession.notes]] as const)
+          out(`                  ${label.padEnd(14)}${[d.mean, d.median, d.p75, d.p90, d.p95, d.max].map((n) => k(n).padStart(8)).join("")}`);
+      }
       if (!st.llm.length) out(`  learning        no model call recorded ${st.llmSince ? "in this window" : "yet (recorded from now on)"}`);
       for (const m of st.llm) out(`  ${m.model.padEnd(24)} ${String(m.calls).padStart(4)} calls · in ${k(m.input + m.cacheRead + m.cacheWrite)} · out ${k(m.output)} · ${m.cost === null ? "cost unknown (set `costs` in the config)" : `$${m.cost.toFixed(4)}`}`);
       if (st.llm.length) out(`  by kind         ${st.llmByPurpose.map((p) => `${p.purpose} ${p.calls}${p.cost === null ? "" : ` ($${p.cost.toFixed(4)})`}`).join(", ")}`);

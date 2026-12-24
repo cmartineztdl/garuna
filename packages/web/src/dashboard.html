@@ -644,16 +644,23 @@ function costSection(us, tile) {
     h("table", {}, head("Model"), h("tbody", {}, us.llm.map((m) => row(m.model, m)))),
     h("table", { style: "margin-top:14px" }, head("Used for"), h("tbody", {}, us.llmByPurpose.map((p) => row(PURPOSE[p.purpose] || p.purpose, p))))]
     : h("p", { class: "muted" }, us.llmSince ? "No model call in this period." : "Nothing recorded yet. Model calls are counted from this version on: the next session that is learned from will show here.");
-  const perSession = us.sessionCount ? Math.round(us.injectedTokens / us.sessionCount) : 0;
   return [
     h("h2", {}, "Cost of learning", h("small", {}, `last ${us.days} days · the calls to the model that reads your sessions and keeps memory tidy${us.llmSince ? ` · counted since ${new Date(us.llmSince).toLocaleDateString()}` : ""}`)),
     learning,
     h("h2", {}, "Injected into sessions", h("small", {}, `last ${us.days} days · what memory adds to your agents' context. Characters and words are counted; tokens are estimated as characters / 4`)),
     h("div", { class: "tiles" },
       tile(k(us.injectedChars), "characters injected"), tile(k(us.injectedWords), "words injected"), tile("~" + k(us.injectedTokens), "tokens (estimated)"),
-      tile(us.sessionCount, "sessions that got memory"),
-      tile("~" + k(perSession), "tokens per session", us.sessionCount ? `${k(Math.round(us.injectedChars / us.sessionCount))} characters · ${k(Math.round(us.injectedWords / us.sessionCount))} words per session, on average` : ""),
-      tile("~" + k(us.sessions.reduce((a, x) => Math.max(a, x.tokens), 0)), "most tokens in one session")),
+      tile(us.sessionCount, "sessions that got memory")),
+    us.perSession ? [
+      h("h3", { style: "margin:18px 0 6px;font-size:13px" }, "Per session", h("small", { class: "muted", style: "font-weight:400" }, ` · across the ${us.sessionCount} sessions that got memory. The median is the typical session; the mean is pulled up by a few long ones`)),
+      h("div", { class: "tiles" },
+        tile("~" + k(us.perSession.tokens.median), "tokens, median", "half of the sessions got this or less"),
+        tile("~" + k(us.perSession.tokens.mean), "tokens, mean"),
+        tile("~" + k(us.perSession.tokens.p90), "tokens, 90th percentile", "9 of 10 sessions got this or less"),
+        tile("~" + k(us.perSession.tokens.max), "tokens, most in one session")),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Per session"), ...["Min", "Mean", "Median", "p75", "p90", "p95", "Max"].map((c) => h("th", { class: "n" }, c)))),
+        h("tbody", {}, [["Characters", us.perSession.chars], ["Words", us.perSession.words], ["Tokens (est.)", us.perSession.tokens], ["Rules given", us.perSession.notes]].map(([label, d]) =>
+          h("tr", {}, h("td", {}, label), ...[d.min, d.mean, d.median, d.p75, d.p90, d.p95, d.max].map((n, i) => h("td", { class: "n" }, i === 2 ? h("b", {}, n.toLocaleString()) : n.toLocaleString()))))))] : null,
     h("p", { class: "muted" }, "These tokens are read by your agent's own model as part of each request, so their price is that model's input price. Matching runs on this machine and costs nothing."),
     us.sessions.length ? h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Session"), h("th", {}, "Agent"), h("th", {}, "Project"), h("th", { class: "n" }, "Rules given"), h("th", { class: "n" }, "Characters"), h("th", { class: "n" }, "Words"), h("th", { class: "n", title: "Estimated: characters / 4" }, "Tokens (est.)"), h("th", { class: "n" }, "Last"))),
       h("tbody", {}, us.sessions.slice(0, state.allSessions ? 100 : 15).map((x) => h("tr", {}, h("td", { title: x.session }, h("span", { class: "score" }, x.session.slice(0, 8))), h("td", {}, x.agent), h("td", {}, x.project || "–"), h("td", { class: "n" }, x.notes), h("td", { class: "n" }, x.chars.toLocaleString()), h("td", { class: "n" }, x.words.toLocaleString()), h("td", { class: "n" }, h("b", {}, "~" + k(x.tokens))), h("td", { class: "n" }, new Date(x.last).toLocaleString([], { dateStyle: "short", timeStyle: "short" })))))) : null,

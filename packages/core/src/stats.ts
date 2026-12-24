@@ -123,6 +123,28 @@ export interface Stats {
   sessions: SessionUsage[];
   /** How many sessions got memory in the window. */
   sessionCount: number;
+  /** How what one session gets is spread over all those sessions (null: none). */
+  perSession: Record<"chars" | "words" | "tokens" | "notes", Spread> | null;
+}
+
+export interface Spread {
+  min: number;
+  mean: number;
+  median: number;
+  p75: number;
+  p90: number;
+  p95: number;
+  max: number;
+}
+
+/** Percentiles by linear interpolation between the two nearest values. */
+export function spread(values: number[]): Spread {
+  const v = [...values].sort((a, b) => a - b);
+  const at = (p: number) => {
+    const i = (v.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+    return Math.round(v[lo]! + (v[hi]! - v[lo]!) * (i - lo));
+  };
+  return { min: v[0]!, mean: Math.round(v.reduce((a, b) => a + b, 0) / v.length), median: at(0.5), p75: at(0.75), p90: at(0.9), p95: at(0.95), max: v[v.length - 1]! };
 }
 
 export interface LLMTotals {
@@ -283,6 +305,9 @@ export function computeStats(store: Store, days = 30, now = Date.now(), prices: 
     injectedWords,
     sessions: [...perSession.values()].sort((a, b) => (a.last < b.last ? 1 : -1)).slice(0, 100),
     sessionCount: perSession.size,
+    perSession: perSession.size
+      ? { chars: spread([...perSession.values()].map((s) => s.chars)), words: spread([...perSession.values()].map((s) => s.words)), tokens: spread([...perSession.values()].map((s) => s.tokens)), notes: spread([...perSession.values()].map((s) => s.notes)) }
+      : null,
     review: [...review.values()].sort((a, b) => a.prompt.localeCompare(b.prompt, undefined, { numeric: true })),
     rejectedWhy,
     prompts: injected.length,

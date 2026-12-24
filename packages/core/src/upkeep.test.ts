@@ -5,7 +5,7 @@ import { ConfigSchema } from "./config";
 import { Garuna } from "./engine";
 import type { LLM } from "./extract";
 import { triggerHit } from "./retrieve";
-import { computeStats } from "./stats";
+import { computeStats, spread } from "./stats";
 import { FakeEmbedder, tempDir } from "./testing";
 
 /** LLM double: lessons for extraction, one relation per OLD rule for the judge, a fixed text for amendments. */
@@ -234,6 +234,12 @@ describe("the inbox by topic", () => {
 });
 
 describe("the cost of running it", () => {
+  test("the spread over sessions: mean, median and percentiles", () => {
+    expect(spread([10, 20, 30, 40, 1000])).toEqual({ min: 10, mean: 220, median: 30, p75: 40, p90: 616, p95: 808, max: 1000 });
+    expect(spread([7])).toEqual({ min: 7, mean: 7, median: 7, p75: 7, p90: 7, p95: 7, max: 7 });
+    expect(computeStats(open(null).store).perSession).toBeNull();
+  });
+
   /** A provider that reports what each call used, as the real ones do. */
   class Metered extends Scripted {
     onUsage?: LLM["onUsage"];
@@ -281,6 +287,7 @@ describe("the cost of running it", () => {
     expect(st.sessions.find((s) => s.session === "old")).toMatchObject({ chars: s1.chars, words: s1.words });
     // Sized from the note: within a few characters of the real block.
     expect(Math.abs(st.sessions.find((s) => s.session === "old")!.tokens - s1.tokens)).toBeLessThanOrEqual(2);
+    expect(st.perSession).toMatchObject({ chars: { median: s1.chars, max: s1.chars }, notes: { mean: 1 } });
     expect(st).toMatchObject({ sessionCount: 2, injectedTokens: st.sessions.reduce((a, s) => a + s.tokens, 0), injectedChars: 2 * s1.chars, injectedWords: 2 * s1.words });
   });
 });
