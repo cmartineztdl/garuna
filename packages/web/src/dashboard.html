@@ -349,7 +349,7 @@ async function refresh() {
     // What each waiting lesson sits next to; it changes with any note, and only the inbox reads it.
     const all = state.notes.map((n) => n.meta.id + n.meta.updated).join();
     // Not waited for: the first answer embeds every note, and the page must not sit blank meanwhile.
-    if (all !== state.inboxFor) { state.inboxFor = all; api("/api/inbox").then((r) => { state.inbox = r; if (state.tab !== "active" && !state.busy && !document.querySelector(".editor, .when[open], .choose")) render(); }).catch(showError); }
+    if (all !== state.inboxFor) { state.inboxFor = all; api("/api/inbox").then((r) => { state.inbox = r; if (state.tab !== "active" && !state.busy && !document.querySelector(".editor, .when[open], .hold")) render(); }).catch(showError); }
     showError(null);
     render();
   } catch (e) { showError(e); }
@@ -390,7 +390,7 @@ function noteCard(n, score, ctx) {
   const s = n.meta.status;
   const rejectAs = (reason) => runThen(() => api(`/api/notes/${n.meta.id}/reject`, { method: "POST", body: JSON.stringify(reason ? { reason } : {}) }));
   // Why not: one click, kept with the note and shown to the model that proposes lessons.
-  const askWhy = () => below.replaceChildren(h("div", { class: "choose" },
+  const askWhy = () => below.replaceChildren(h("div", { class: "choose hold" },
     h("div", { class: "muted" }, "Why not? The reason stays with the lesson and is shown to the model that proposes lessons, so this kind stops coming."),
     Object.entries(state.inbox.reasons).map(([k, label]) => h("button", { class: "opt", onclick: rejectAs(k) }, h("b", {}, label[0].toUpperCase() + label.slice(1)))),
     h("button", { class: "opt", onclick: rejectAs() }, h("b", {}, "No reason"), h("small", {}, "It is still never learned again.")),
@@ -477,8 +477,9 @@ function noteCard(n, score, ctx) {
     try {
       const ids = [o.meta.id, n.meta.id];
       const ta = h("textarea", { "aria-label": "The one rule to keep" }, (await api("/api/combine/propose", { method: "POST", body: JSON.stringify({ ids }) })).text || o.body);
-      box.append(h("div", { class: "choose" }, h("div", { class: "muted" }, "This one rule replaces the rule in use and this lesson. Both move to Retired, where you can undo it."), ta,
+      box.append(h("div", { class: "choose hold" }, h("div", { class: "muted" }, "This one rule replaces the rule in use and this lesson. Both move to Retired, where you can undo it."), ta,
         h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: runThen(() => api("/api/combine", { method: "POST", body: JSON.stringify({ ids, text: ta.value }) })) }, "Save as the one rule"), h("button", { class: "btn", onclick: () => render(true) }, "Cancel"))));
+      ta.focus();
     } catch (e) { showError(e); btn.disabled = false; } finally { state.busy = false; }
   };
   const near = s !== "inbox" || !ctx ? null : [
@@ -1031,7 +1032,7 @@ document.getElementById("addForm").addEventListener("submit", async (ev) => {
   } catch (e) { showError(e); }
 });
 refresh();
-setInterval(() => { if (!document.hidden && !state.busy && !document.querySelector(".editor, .when[open]") && !document.activeElement?.matches("textarea, input, select")) refresh(); }, 10000);
+setInterval(() => { if (!document.hidden && !state.busy && !document.querySelector(".editor, .when[open], .hold, .choose textarea") && !document.activeElement?.matches("textarea, input, select")) refresh(); }, 10000);
 </script>
 </body>
 </html>
