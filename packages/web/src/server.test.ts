@@ -40,6 +40,18 @@ describe("server security", () => {
     expect(await page.text()).toContain(`const TOKEN = "${TOKEN}"`);
   });
 
+  test("every page of the dashboard is served at its own path, so a reload stays there", async () => {
+    const { call } = setup();
+    for (const path of ["/", "/inbox", "/usage", "/retired", "/activity", "/list", "/list/01ABCDEF", "/rule/01ABCDEF"]) {
+      const page = await call(path, { token: null });
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-type")).toContain("text/html");
+    }
+    expect((await call("/nope", { token: null })).status).toBe(404);
+    expect((await call("/list/a/b", { token: null })).status).toBe(404);
+    expect((await call("/inbox", { host: "evil.example" })).status).toBe(403);
+  });
+
   test("path traversal in ids is impossible", async () => {
     const { call } = setup();
     expect((await call("/api/notes/..%2F..%2Fetc")).status).toBe(404);

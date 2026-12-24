@@ -9,6 +9,8 @@ export interface ServeOptions {
   quiet?: boolean;
 }
 
+const PAGES = /^\/(?:inbox|usage|retired|activity|list(?:\/[0-9A-Za-z_-]+)?|rule\/[0-9A-Za-z_-]+)?$/;
+
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const err = (status: number, message: string) => json({ error: message }, status);
 
@@ -42,7 +44,7 @@ export function createHandler(g: Garuna, token: string, port: number) {
     // DNS-rebinding guard: only answer to our own loopback host names.
     if (!allowedHosts.has(req.headers.get("host") ?? "")) return err(403, "bad host");
     if (url.pathname === "/api/health") return json({ ok: true, store: g.config.storePath });
-    if (url.pathname === "/" && req.method === "GET")
+    if (PAGES.test(url.pathname) && req.method === "GET")
       return new Response(html(), {
         headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'self' 'unsafe-inline'; connect-src 'self'", "x-frame-options": "DENY" },
       });

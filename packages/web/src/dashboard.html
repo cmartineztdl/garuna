@@ -991,7 +991,30 @@ async function pulse() {
 }
 setInterval(pulse, 2000);
 
+function routePath() {
+  const tab = state.tab === "active" ? (state.view === "list" ? "list" + (state.sel ? "/" + state.sel : "") : state.sel ? "rule/" + state.sel : "") : state.tab;
+  return "/" + tab + (state.tab === "usage" && state.days !== 30 ? `?days=${state.days}` : "");
+}
+function applyRoute() {
+  const [, page = "", id] = location.pathname.split("/");
+  const days = Number(new URLSearchParams(location.search).get("days"));
+  state.tab = ["inbox", "usage", "retired", "activity"].includes(page) ? page : "active";
+  state.view = page === "list" ? "list" : "neurons";
+  if (page === "list" || page === "rule" || page === "") state.sel = id || null;
+  state.days = [7, 30, 90].includes(days) ? days : 30;
+  state.hits = null; state.combine = null;
+}
+function syncUrl() {
+  const path = routePath();
+  if (path === location.pathname + location.search) return;
+  const page = (p) => p.split("?")[0].split("/")[1] || "";
+  history[page(path) === page(location.pathname) ? "replaceState" : "pushState"](null, "", path);
+}
 function render(force) {
+  draw(force);
+  if (state.stats) syncUrl();
+}
+function draw(force) {
   renderNav();
   const list = document.getElementById("list");
   const memory = state.tab === "active";
@@ -1085,6 +1108,8 @@ document.getElementById("addForm").addEventListener("submit", async (ev) => {
     ev.target.reset(); ev.target.classList.remove("open"); state.tab = "active"; await refresh();
   } catch (e) { showError(e); }
 });
+addEventListener("popstate", () => { const days = state.days; applyRoute(); if (state.days !== days) refresh(); else if (state.stats) draw(); });
+applyRoute();
 refresh();
 setInterval(() => { if (!document.hidden && !state.busy && !document.querySelector(".editor, .when[open], .hold, .choose textarea") && !document.activeElement?.matches("textarea, input, select")) refresh(); }, 10000);
 </script>
