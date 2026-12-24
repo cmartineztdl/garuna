@@ -74,8 +74,23 @@ export async function translateRules(llm: LLM, rules: string[], language: string
 export const JUDGE_SYSTEM = `You compare a NEW rule with numbered OLD rules from a developer's memory. For each OLD rule, in order, decide:
 - "duplicate": NEW says the same thing as OLD (wording may differ).
 - "contradicts": following NEW means not following OLD (NEW replaces OLD).
-- "unrelated": otherwise, including compatible or complementary rules.
-Answer with JSON only: {"relations":["duplicate"|"contradicts"|"unrelated", ...]} with exactly one entry per OLD rule.`;
+- "refines": NEW is about the same situation as OLD and adds to it without contradicting it: a detail, an exception, a stricter condition, the reason. One rule could say both, and the developer would expect to find them together.
+- "unrelated": otherwise, including rules about different situations that only share a topic or a tool.
+Answer with JSON only: {"relations":["duplicate"|"contradicts"|"refines"|"unrelated", ...]} with exactly one entry per OLD rule.`;
+
+export const AMEND_SYSTEM = `You maintain a developer's long-term memory of rules for AI coding agents. A later session taught something that belongs with a rule already in memory.
+
+Write ONE rule that says everything OLD says plus what NEW adds. Keep OLD's wording where NEW changes nothing, drop nothing either of them requires, and state an exception or condition explicitly. Imperative, self-contained, at most 3 sentences, {LANGUAGE}. If NEW adds nothing to OLD, or they can't both be followed, answer {"text": ""}.
+
+Respond with JSON only: {"text":"…"}`;
+
+/** OLD with what NEW adds, as one rule; "" when there is nothing to add or the two can't be one rule. */
+export async function amendRule(llm: LLM, old: string, add: string, language?: string): Promise<string> {
+  const lang = fixedLanguage(language);
+  const out = parseJsonObject(await llm.complete(AMEND_SYSTEM.replace("{LANGUAGE}", lang ? `in ${lang}` : "in the language of OLD"), `OLD: ${old}\nNEW: ${add}`)) as { text?: unknown };
+  const text = typeof out.text === "string" ? out.text.trim().slice(0, 600) : "";
+  return text === old.trim() ? "" : text;
+}
 
 export const EXAMPLES_SYSTEM = `You help a memory system decide when to show a coding agent one of a developer's rules.
 
@@ -128,14 +143,27 @@ export function parseLessons(text: string): Lesson[] {
   });
 }
 
-export async function extractLessons(llm: LLM, transcript: string, ctx: { project: string; langs: string[]; stacks: string[] }, opts: { discoveries?: boolean; language?: string } = {}): Promise<Lesson[]> {
-  const user = `Project: ${ctx.project}\nLanguages: ${ctx.langs.join(", ") || "unknown"}\nStacks: ${ctx.stacks.join(", ") || "none"}\n\n<transcript>\n${transcript}\n</transcript>`;
+/** A lesson the user turned down, and why, shown to the extractor so it stops proposing that kind. */
+export interface TurnedDown {
+  text: string;
+  why: string;
+}
+
+/** The block the extractor reads before the transcript; "" when there is nothing to show. */
+export function turnedDownBlock(items: TurnedDown[] = []): string {
+  if (!items.length) return "";
+  const lines = items.map((t) => `- "${t.text.replace(/\s+/g, " ").trim().slice(0, 240)}" (turned down: ${t.why})`);
+  return `<turned-down>\nThe developer reviewed these lessons, proposed from earlier sessions, and turned them down. Do not extract lessons of the same kind from this session.\n${lines.join("\n")}\n</turned-down>\n\n`;
+}
+
+export async function extractLessons(llm: LLM, transcript: string, ctx: { project: string; langs: string[]; stacks: string[] }, opts: { discoveries?: boolean; language?: string; turnedDown?: TurnedDown[] } = {}): Promise<Lesson[]> {
+  const user = `Project: ${ctx.project}\nLanguages: ${ctx.langs.join(", ") || "unknown"}\nStacks: ${ctx.stacks.join(", ") || "none"}\n\n${turnedDownBlock(opts.turnedDown)}<transcript>\n${transcript}\n</transcript>`;
   const lessons = parseLessons(await llm.complete(extractSystem(opts), user));
   // Off means off, whatever the model returned; and a discovery is never a global rule.
   return lessons.flatMap((l) => (l.kind !== "discovery" ? [l] : opts.discoveries === false ? [] : [{ ...l, scope: l.scope.trim().toLowerCase() === "global" ? "project" : l.scope, confidence: Math.min(l.confidence, 0.7) }]));
 }
 
-export type Relation = "duplicate" | "contradicts" | "unrelated";
+export type Relation = "duplicate" | "contradicts" | "refines" | "unrelated";
 
 /** One call for all neighbours: relation of NEW to each OLD rule, in order. */
 export async function judge(llm: LLM, newText: string, oldTexts: string[]): Promise<Relation[]> {
@@ -143,7 +171,7 @@ export async function judge(llm: LLM, newText: string, oldTexts: string[]): Prom
   const user = `${oldTexts.map((t, i) => `OLD ${i + 1}: ${t}`).join("\n")}\nNEW: ${newText}`;
   const out = parseJsonObject(await llm.complete(JUDGE_SYSTEM, user)) as { relations?: unknown[] };
   const rel = Array.isArray(out.relations) ? out.relations : [];
-  return oldTexts.map((_, i) => (rel[i] === "duplicate" || rel[i] === "contradicts" ? rel[i] : "unrelated"));
+  return oldTexts.map((_, i) => (rel[i] === "duplicate" || rel[i] === "contradicts" || rel[i] === "refines" ? rel[i] : "unrelated"));
 }
 
 const TIMEOUT_MS = 120_000;

@@ -187,3 +187,39 @@ describe("usage and actions", () => {
     expect((await (await call(`/api/pulse?since=${first.now}`)).json()).fired).toEqual([]);
   });
 });
+
+describe("review and matching", () => {
+  const body = (o: unknown, method = "POST") => ({ method, body: JSON.stringify(o) });
+
+  test("a rejection takes a reason; an unknown one is refused", async () => {
+    const { g, call } = setup();
+    const n = g.store.create({ body: "Restart Metro after each change.", scope: "global", status: "inbox" });
+    expect((await call(`/api/notes/${n.meta.id}/reject`, body({ reason: "because" }))).status).toBe(400);
+    const res = await (await call(`/api/notes/${n.meta.id}/reject`, body({ reason: "one-off" }))).json();
+    expect(res.meta).toMatchObject({ status: "rejected", rejected_reason: "one-off" });
+    expect((await (await call("/api/stats")).json()).usage.rejectedWhy).toEqual({ "one-off": 1 });
+  });
+
+  test("what a rule is matched with is edited apart from its text, and a draft is tried without saving", async () => {
+    const { g, call } = setup();
+    const n = g.store.create({ body: "Show the draft and wait for a yes.", scope: "global", status: "inbox" });
+    const why = async (draft?: unknown) => (await (await call("/api/why", body({ prompt: "create a ticket in jira", id: n.meta.id, draft }))).json()).row;
+    expect((await why()).pass).toBe(false);
+    expect((await why({ when: "create or edit a ticket in jira" })).pass).toBe(true);
+    expect(await why({ triggers: ["jira"] })).toMatchObject({ trigger: "jira", chosen: true });
+    expect(g.store.get(n.meta.id)!.meta.when).toBeUndefined();
+
+    const saved = await (await call(`/api/notes/${n.meta.id}`, body({ when: "create or edit a ticket in jira", not: ["read a ticket"], triggers: ["acli"] }, "PATCH"))).json();
+    expect(saved).toMatchObject({ body: "Show the draft and wait for a yes.", meta: { when: "create or edit a ticket in jira", not: ["read a ticket"], triggers: ["acli"] } });
+    expect((await why()).pass).toBe(true);
+  });
+
+  test("the inbox says what each waiting lesson sits next to", async () => {
+    const { g, call } = setup();
+    const active = g.store.create({ body: "Only create drafts in shared Slack channels.", scope: "global" });
+    const waiting = g.store.create({ body: "Only create drafts in shared Slack channels.", scope: "project:a/b", status: "inbox" });
+    const res = await (await call("/api/inbox")).json();
+    expect(res.context[waiting.meta.id].active[0].id).toBe(active.meta.id);
+    expect(Object.keys(res.reasons)).toContain("covered");
+  });
+});

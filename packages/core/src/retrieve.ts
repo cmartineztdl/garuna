@@ -1,5 +1,5 @@
 import type { Embedder } from "./embed";
-import type { NoteIndex } from "./index-db";
+import type { IndexedNote, NoteIndex } from "./index-db";
 import { scopeKind } from "./note";
 import type { Store } from "./store";
 
@@ -93,12 +93,36 @@ export async function retrieve(
   scopes: string[],
   deps: { index: NoteIndex; embedder: Embedder },
   opts: RetrievalOptions = DEFAULT_RETRIEVAL,
-  ctx: { prev?: string; usedPrev?: boolean } = {},
+  ctx: { prev?: string; usedPrev?: boolean; also?: string } = {},
 ): Promise<Retrieved[]> {
-  const own = await retrieveText(prompt.trim(), scopes, deps, opts);
+  const own = await retrieveText(prompt.trim(), scopes, deps, opts, ctx.also);
   if (own.length || !ctx.prev || !isFollowUp(prompt.trim(), opts.followupMaxWords)) return own;
   ctx.usedPrev = true; // tells the caller this prompt leaned on the previous one
-  return retrieveText(contextualPrompt(prompt.trim(), ctx.prev, opts.followupMaxWords), scopes, deps, opts);
+  return retrieveText(contextualPrompt(prompt.trim(), ctx.prev, opts.followupMaxWords), scopes, deps, opts, ctx.also);
+}
+
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const triggerRes = new Map<string, RegExp | null>();
+
+/**
+ * The first of a note's triggers found in the text, or undefined. A trigger is a word or phrase,
+ * matched whole and without regard to case or accents; `*` stands for any run of non-space
+ * characters ("mcp__*slack*"). Shorter than 3 characters, it never matches.
+ */
+export function triggerHit(triggers: string[], text: string): string | undefined {
+  if (!triggers.length) return undefined;
+  const t = fold(text);
+  return triggers.find((raw) => {
+    let re = triggerRes.get(raw);
+    if (re === undefined) {
+      const w = fold(raw.trim());
+      const src = w.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "\\S*").replace(/\s+/g, "\\s+");
+      re = w.replace(/\*/g, "").length < 3 ? null : new RegExp(`${/^[a-z0-9]/.test(w) ? "(?<![a-z0-9])" : ""}${src}${/[a-z0-9]$/.test(w) ? "(?![a-z0-9])" : ""}`);
+      if (triggerRes.size > 5000) triggerRes.clear();
+      triggerRes.set(raw, re);
+    }
+    return re?.test(t) ?? false;
+  });
 }
 
 /** Content stems per indexed note; the index reuses note objects while they are unchanged. */
@@ -123,6 +147,16 @@ export interface Scored {
   pass: boolean;
   /** Passed and made the final cut (close enough to the best one, within topK). */
   chosen: boolean;
+  /** The trigger of the note found in the prompt or action: it passes whatever its score. */
+  trigger?: string;
+  /** Held back: the prompt is closer to one of the note's counter-examples than to what it should match. */
+  blocked?: boolean;
+}
+
+/** Beyond the prompt: text only triggers are looked for in (the raw command behind an action), and a draft note to score in place of the stored one. */
+export interface ScoreExtra {
+  also?: string;
+  override?: IndexedNote;
 }
 
 /** Scores every candidate. With `all`, notes under the cosine floor are scored too (for explaining, not for the hot path). */
@@ -132,13 +166,23 @@ async function scoreText(
   deps: { index: NoteIndex; embedder: Embedder },
   opts: RetrievalOptions,
   all = false,
+  extra: ScoreExtra = {},
 ): Promise<Scored[]> {
   const text = prompt.slice(0, opts.maxPromptChars);
   if (!text) return [];
   const [q] = await deps.embedder.embed([text], "query");
   // "always" notes are loaded once per session (Garuna.alwaysBlock), not per prompt.
-  const pool = deps.index.score(q!, scopes).filter((p) => !p.note.tags.includes("always"));
+  const pool = deps.index.score(q!, scopes, ["active"], extra.override).filter((p) => !p.note.tags.includes("always"));
   if (pool.length === 0) return [];
+  const triggerText = extra.also ? `${text}\n${extra.also}` : text;
+  // A trigger is the user's own word for "this is the situation": it passes whatever the score,
+  // and a counter-example can't hold it back. Otherwise a prompt closer to a counter-example
+  // than to anything the note should match keeps the note out.
+  const gate = (s: Scored, p: (typeof pool)[number]): Scored => {
+    const trigger = triggerHit(p.note.triggers, triggerText);
+    if (trigger) return { ...s, trigger, pass: true };
+    return p.neg >= p.best ? { ...s, blocked: true, pass: false } : s;
+  };
 
   const qStems = contentStems(text);
   // A shared word says a lot in a short prompt ("run the tests with jest") and little in a
@@ -147,7 +191,7 @@ async function scoreText(
   const fade = opts.lexShort > 0 ? Math.min(1, opts.lexShort / Math.max(1, qStems.size)) : 1;
   const boosts = (note: (typeof pool)[number]["note"]) => {
     let stems = noteStems.get(note);
-    if (!stems) noteStems.set(note, (stems = contentStems(`${note.body} ${note.tags.join(" ")}`)));
+    if (!stems) noteStems.set(note, (stems = contentStems(`${note.match} ${note.tags.join(" ")}`)));
     const shared = [...stems].filter((w) => qStems.has(w));
     const project = note.scope.startsWith("project:") ? opts.projectBoost : 0;
     return { shared, bonus: opts.lexWeight * Math.min(shared.length, 2) * fade + project };
@@ -157,29 +201,32 @@ async function scoreText(
   if (opts.scoring === "calibrated") {
     // Independent of the pool: a note passes on how far this prompt is above its own baseline.
     // Below the cosine floor a note can't pass, so its word bonus is never computed.
-    scored = (all ? pool : pool.filter((p) => p.best >= opts.minScore)).map(({ note, best, cal }) => {
+    scored = (all ? pool : pool.filter((p) => p.best >= opts.minScore || p.note.triggers.length)).map((p) => {
+      const { note, best, cal } = p;
       const { shared, bonus } = boosts(note);
       const z = cal + bonus;
-      return { id: note.id, scope: note.scope, body: note.body, cos: best, base: cal, shared, bonus, z, need: opts.calMin, pass: best >= opts.minScore && z >= opts.calMin, chosen: false };
+      return gate({ id: note.id, scope: note.scope, body: note.body, cos: best, base: cal, shared, bonus, z, need: opts.calMin, pass: best >= opts.minScore && z >= opts.calMin, chosen: false }, p);
     });
   } else {
     const cos = pool.map((p) => p.best);
     const mean = cos.reduce((a, b) => a + b, 0) / cos.length;
     const sd = Math.sqrt(cos.reduce((a, b) => a + (b - mean) ** 2, 0) / cos.length) || 1;
     const small = pool.length < opts.smallPool;
-    scored = pool.map(({ note, best }) => {
+    scored = pool.map((p) => {
+      const { note, best } = p;
       const { shared, bonus } = boosts(note);
       const base = (best - mean) / sd;
       const z = base + bonus;
       // Small pools: z-scores are meaningless, so require a high cosine AND a shared word (or a very high cosine).
       const pass = best >= opts.minScore && (small ? best >= opts.smallPoolMinScore && (shared.length > 0 || best >= 0.9) : z >= opts.zMin);
-      return { id: note.id, scope: note.scope, body: note.body, cos: best, base, shared, bonus, z, need: opts.zMin, pass, chosen: false };
+      return gate({ id: note.id, scope: note.scope, body: note.body, cos: best, base, shared, bonus, z, need: opts.zMin, pass, chosen: false }, p);
     });
   }
-  scored.sort((a, b) => b.z - a.z);
+  // Triggered notes first: they are certain. The rest keep to the margin of the best scored one.
+  scored.sort((a, b) => Number(!!b.trigger) - Number(!!a.trigger) || b.z - a.z);
   const passed = scored.filter((r) => r.pass);
-  const top = passed[0]?.z ?? 0;
-  for (const r of passed.filter((r) => r.z >= top - opts.relMargin).slice(0, opts.topK)) r.chosen = true;
+  const top = passed.find((r) => !r.trigger)?.z ?? 0;
+  for (const r of passed.filter((r) => r.trigger || r.z >= top - opts.relMargin).slice(0, opts.topK)) r.chosen = true;
   return scored;
 }
 
@@ -188,8 +235,9 @@ async function retrieveText(
   scopes: string[],
   deps: { index: NoteIndex; embedder: Embedder },
   opts: RetrievalOptions,
+  also?: string,
 ): Promise<Retrieved[]> {
-  const scored = await scoreText(prompt, scopes, deps, opts);
+  const scored = await scoreText(prompt, scopes, deps, opts, false, { also });
   return scored.filter((r) => r.chosen).map(({ id, scope, body, cos }) => ({ id, scope, body, score: cos }));
 }
 
@@ -200,8 +248,9 @@ export async function explain(
   deps: { index: NoteIndex; embedder: Embedder },
   opts: RetrievalOptions = DEFAULT_RETRIEVAL,
   limit = 8,
+  extra: ScoreExtra = {},
 ): Promise<Scored[]> {
-  return (await scoreText(prompt.trim(), scopes, deps, opts, true)).slice(0, limit);
+  return (await scoreText(prompt.trim(), scopes, deps, opts, true, extra)).slice(0, limit);
 }
 
 /** Optional first line of the block, telling the model what the rules are. Measured by eval/adherence.ts. */
@@ -229,10 +278,10 @@ export async function inject(
   prompt: string,
   scopes: string[],
   deps: { index: NoteIndex; embedder: Embedder; store: Store },
-  ctx: { agent: string; session?: string; prev?: string; exclude?: ReadonlySet<string>; via?: "action"; tool?: string; project?: string },
+  ctx: { agent: string; session?: string; prev?: string; exclude?: ReadonlySet<string>; via?: "action"; tool?: string; project?: string; also?: string },
   opts: RetrievalOptions = DEFAULT_RETRIEVAL,
 ): Promise<{ block: string; items: Retrieved[]; usedPrev: boolean }> {
-  const rctx: { prev?: string; usedPrev?: boolean } = { prev: ctx.prev };
+  const rctx: { prev?: string; usedPrev?: boolean; also?: string } = { prev: ctx.prev, also: ctx.also };
   const found = await retrieve(prompt, scopes, deps, opts, rctx);
   const items = ctx.exclude ? found.filter((r) => !ctx.exclude!.has(r.id)) : found;
   const block = formatBlock(items, opts.maxInjectChars, opts.framing);

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { computeStats, dismissSuggestion, ensureToken, Garuna, noteHistory, readSuggestions, type Status, STATUSES, type StoredNote } from "@zure-garuna/core";
+import { computeStats, dismissSuggestion, ensureToken, Garuna, noteHistory, readSuggestions, REJECT_REASON_TEXT, type Status, STATUSES, type StoredNote } from "@zure-garuna/core";
 
 const HTML_PATH = new URL("./dashboard.html", import.meta.url);
 const ICON_PATH = new URL("./garuna.svg", import.meta.url);
@@ -104,8 +104,10 @@ export function createHandler(g: Garuna, token: string, port: number) {
         return json({ expired: res.expired.length, suggestions: res.suggestions.length, proposals: res.proposals.filter((p) => p.id).length });
       }
       if (url.pathname === "/api/links" && req.method === "GET") return json({ links: await g.links() });
+      if (url.pathname === "/api/inbox" && req.method === "GET") return json({ context: await g.inboxContext(), reasons: REJECT_REASON_TEXT });
       if (m && m[2] && m[2] !== "usage" && req.method === "POST") {
-        const n = m[2] === "approve" ? await g.approve(m[1]!) : await g.reject(m[1]!);
+        if (m[2] === "reject" && body.reason !== undefined && !(String(body.reason) in REJECT_REASON_TEXT)) return err(400, "bad reason");
+        const n = m[2] === "approve" ? await g.approve(m[1]!) : await g.reject(m[1]!, body.reason === undefined ? undefined : String(body.reason));
         return json(view(n));
       }
       if (m && req.method === "GET") {
@@ -115,13 +117,9 @@ export function createHandler(g: Garuna, token: string, port: number) {
       if (m && req.method === "PATCH") {
         if (!g.store.get(m[1]!)) return err(404, "not found");
         if (body.status !== undefined && !STATUSES.includes(body.status)) return err(400, "bad status");
-        g.store.update(m[1]!, (n) => {
-          if (typeof body.body === "string" && body.body.trim()) n.body = body.body.trim();
-          if (typeof body.scope === "string") n.meta.scope = body.scope;
-          if (Array.isArray(body.tags)) n.meta.tags = body.tags.map(String);
-        });
+        const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
+        await g.edit(m[1]!, { body: typeof body.body === "string" ? body.body : undefined, scope: typeof body.scope === "string" ? body.scope : undefined, tags: strings(body.tags), when: typeof body.when === "string" ? body.when : undefined, examples: strings(body.examples), not: strings(body.not), triggers: strings(body.triggers) }, "dashboard");
         if (body.status) g.store.setStatus(m[1]!, body.status as Status, { via: "dashboard" });
-        else g.store.log({ type: "edited", id: m[1]!, via: "dashboard" });
         return json(view(g.store.get(m[1]!)!));
       }
       if (url.pathname === "/api/search" && req.method === "POST") {
@@ -134,9 +132,13 @@ export function createHandler(g: Garuna, token: string, port: number) {
         if (typeof body.prompt !== "string" || !body.prompt.trim() || typeof body.id !== "string") return err(400, "prompt and id required");
         const note = g.store.get(body.id);
         if (!note) return err(404, "not found");
-        const row = await g.explainNote(body.prompt, note.meta.id);
+        // `draft`: what the rule would be matched with, tried before it is saved.
+        const d = (body.draft && typeof body.draft === "object" ? body.draft : {}) as Record<string, unknown>;
+        const strings = (v: unknown) => (Array.isArray(v) ? v.map(String).slice(0, 12) : undefined);
+        const draft = Object.fromEntries(Object.entries({ when: typeof d.when === "string" ? d.when : undefined, examples: strings(d.examples), not: strings(d.not), triggers: strings(d.triggers) }).filter(([, v]) => v !== undefined));
+        const row = await g.explainNote(body.prompt, note.meta.id, draft);
         const r = g.config.retrieval;
-        return json({ row: row && { cos: row.cos, base: row.base, bonus: row.bonus, shared: row.shared, total: row.z, need: row.need, pass: row.pass, chosen: row.chosen, far: row.cos < r.minScore } });
+        return json({ row: row && { cos: row.cos, base: row.base, bonus: row.bonus, shared: row.shared, total: row.z, need: row.need, pass: row.pass, chosen: row.chosen, far: row.cos < r.minScore, trigger: row.trigger, blocked: row.blocked === true } });
       }
       if (url.pathname === "/api/events" && req.method === "GET") {
         return json({ events: readEvents(g.store.eventsPath, Math.min(Number(url.searchParams.get("limit") ?? 200), 2000)) });

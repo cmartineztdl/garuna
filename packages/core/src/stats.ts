@@ -98,6 +98,18 @@ export interface Stats {
   /** Notes re-learned in a session where they had already been injected: the rule isn't working. */
   ineffective: { id: string; count: number; body: string }[];
   byStatus: Record<string, number>;
+  /** Over the whole memory: how lessons from each extraction prompt fared in review (the number a prompt change should move). */
+  review: { prompt: string; kept: number; rejected: number; waiting: number }[];
+  /** Why lessons were turned down (rejected notes with a reason). */
+  rejectedWhy: Record<string, number>;
+}
+
+/** The extraction prompt a note came from: recorded on the note, or read from the learn run that wrote it. */
+function promptOf(n: { meta: { created: string; source: { agent: string; session?: string; prompt?: unknown } } }, learned: StoreEvent[]): string {
+  if (typeof n.meta.source.prompt === "string") return n.meta.source.prompt;
+  if (!n.meta.source.session) return "–";
+  const run = learned.find((e) => e.session === n.meta.source.session && String(e.ts) >= n.meta.created);
+  return typeof run?.promptVersion === "string" ? run.promptVersion : "–";
 }
 
 const DAY = 86_400_000;
@@ -140,8 +152,25 @@ export function computeStats(store: Store, days = 30, now = Date.now()): Stats {
   const byStatus: Record<string, number> = {};
   for (const n of notes) byStatus[n.meta.status] = (byStatus[n.meta.status] ?? 0) + 1;
 
+  const learned = store.events().filter((e) => e.type === "learned");
+  const review = new Map<string, { prompt: string; kept: number; rejected: number; waiting: number }>();
+  const rejectedWhy: Record<string, number> = {};
+  for (const n of notes) {
+    if (n.meta.status === "rejected" && n.meta.rejected_reason) rejectedWhy[n.meta.rejected_reason] = (rejectedWhy[n.meta.rejected_reason] ?? 0) + 1;
+    if (["manual", "dashboard", "tidy"].includes(n.meta.source.agent)) continue;
+    const prompt = promptOf(n, learned);
+    const row = review.get(prompt) ?? { prompt, kept: 0, rejected: 0, waiting: 0 };
+    // Archived is no verdict on the lesson (expired, or put away), so it counts for neither side.
+    if (n.meta.status === "active" || n.meta.status === "superseded") row.kept++;
+    else if (n.meta.status === "rejected") row.rejected++;
+    else if (n.meta.status === "inbox") row.waiting++;
+    review.set(prompt, row);
+  }
+
   return {
     days,
+    review: [...review.values()].sort((a, b) => a.prompt.localeCompare(b.prompt, undefined, { numeric: true })),
+    rejectedWhy,
     prompts: injected.length,
     promptsWithHits: injected.filter((e) => hitsOf(e).length > 0).length,
     avgHits: injected.length ? totalHits / injected.length : 0,

@@ -1,4 +1,4 @@
-import { Garuna, type NoteUsage, type Status, type StoredNote, usageByNote } from "@zure-garuna/core";
+import { Garuna, type NoteUsage, REJECT_REASONS, type Status, type StoredNote, usageByNote } from "@zure-garuna/core";
 
 const TABS: Status[] = ["inbox", "active", "superseded", "rejected", "archived"];
 const ESC = "\x1b[";
@@ -42,7 +42,12 @@ export interface TuiState {
   message: string;
   /** Order the list by how often each note was injected. */
   byUse?: boolean;
+  /** The note being rejected, while the reason is asked for. */
+  asking?: string;
 }
+
+/** The question after `r`: one key per reason, enter for none. */
+export const REJECT_PROMPT = `why? ${REJECT_REASONS.map((r, i) => `${i + 1} ${r}`).join(" · ")} · enter no reason · esc cancel`;
 
 /** Notes of the current tab, in display order. */
 function tabItems(state: TuiState, notes: StoredNote[], usage: Record<string, NoteUsage>): StoredNote[] {
@@ -69,6 +74,9 @@ export function renderScreen(state: TuiState, notes: StoredNote[], cols: number,
       ["injected", u ? `${u.total} times (7 days: ${u.d7}, 30 days: ${u.d30}) in ${u.sessions} sessions · last ${u.last.slice(0, 10)}` : n.meta.status === "active" ? "never" : ""],
       ["routes", u ? `prompt ${u.prompt} · action ${u.action} · session start ${u.session}` : ""],
       ["why", n.meta.reason ?? ""],
+      ["turned down", n.meta.rejected_reason ?? ""],
+      ["when", n.meta.when ?? ""],
+      ["triggers", (n.meta.triggers ?? []).join(", ")],
       ["kind", n.meta.kind ?? ""],
       ["expires", n.meta.expires ?? ""],
       ["id", n.meta.id],
@@ -100,7 +108,7 @@ export function renderScreen(state: TuiState, notes: StoredNote[], cols: number,
   const keys = state.detail
     ? "esc back · a approve · r reject · x archive · u restore · q quit"
     : `←/→ tab · ↑/↓ move · enter details · s sort (${state.byUse ? "most injected" : "newest"}) · a approve · r reject · x archive · u restore · q quit`;
-  lines.push(state.message ? c.wood(" " + clean(state.message)) : "", c.dim(" " + keys));
+  lines.push(state.asking ? c.wood(" " + REJECT_PROMPT) : state.message ? c.wood(" " + clean(state.message)) : "", c.dim(" " + keys));
   return lines.slice(0, rows).join("\n");
 }
 
@@ -148,6 +156,14 @@ export async function runTui(g: Garuna = Garuna.open({ llm: null })): Promise<vo
     const onKey = (buf: Buffer) => {
       const k = buf.toString();
       state.message = "";
+      if (state.asking) {
+        // A reason is one keypress; it is what the extractor is later shown.
+        const id = state.asking;
+        const reason = REJECT_REASONS[Number(k) - 1];
+        state.asking = undefined;
+        if (reason || k === "\r") return void act(() => g.reject(id, reason), reason ? `rejected (${reason})` : "rejected");
+        return draw();
+      }
       if (k === "q" || k === "\x03") return quit();
       if (k === "\x1b" || k === "\x1b[D" && state.detail) state.detail = false;
       else if (k === "\x1b[C" || k === "\t") (state.tab = (state.tab + 1) % TABS.length), (state.cursor = 0), (state.detail = false);
@@ -158,7 +174,7 @@ export async function runTui(g: Garuna = Garuna.open({ llm: null })): Promise<vo
       else if (k === "s") (state.byUse = !state.byUse), (state.cursor = 0);
       else if (k === "x") return void act(async (id) => g.store.setStatus(id, "archived", { via: "tui" }), "archived");
       else if (k === "a") return void act((id) => g.approve(id), "approved");
-      else if (k === "r") return void act((id) => g.reject(id), "rejected");
+      else if (k === "r") state.asking = current()?.meta.id;
       else if (k === "u") return void act(async (id) => g.store.setStatus(id, "active", { via: "tui" }), "restored");
       draw();
     };

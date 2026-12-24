@@ -1,17 +1,30 @@
-import { actionText, HOLD_NOTICE, holdsTool } from "./action";
+import { actionText, actionTriggerText, HOLD_NOTICE, holdsTool } from "./action";
 import { type Config, loadConfig } from "./config";
 import { detectContext, scopesFor } from "./context";
 import { cosine, type Embedder, LocalEmbedder } from "./embed";
 import { createLLM, fixedLanguage, type LLM } from "./extract";
-import { NoteIndex } from "./index-db";
+import { type MatchParts, NoteIndex } from "./index-db";
 import { activate, addExamples, type LearnInput, type LearnResult, learn } from "./learn";
 import { isDenied } from "./privacy";
 import { type Scored, explain, formatBlock, inject } from "./retrieve";
-import { isExpired, type Status } from "./note";
+import { isExpired, REJECT_REASONS, type RejectReason, type Status } from "./note";
 import { Store, type StoredNote } from "./store";
 import { clearSuggestions, proposeCombined, type TidyResult, type Translation, tidy, translateNotes } from "./tidy";
 
 export const ALWAYS_TAG = "always";
+
+/** Rule texts this close say nearly the same thing (unrelated rules sit around 0.88 with this model). */
+export const RELATED = 0.92;
+
+export interface NoteEdit {
+  body?: string;
+  scope?: string;
+  tags?: string[];
+  when?: string;
+  examples?: string[];
+  not?: string[];
+  triggers?: string[];
+}
 
 export interface InjectInput {
   prompt: string;
@@ -104,13 +117,21 @@ export class Garuna {
     return explain(input.prompt, scopesFor(detectContext(input.cwd)), this, this.config.retrieval, input.limit);
   }
 
-  /** How one note scores for a prompt, in its own scope. null: unknown, or loaded at session start instead of matched. */
-  async explainNote(prompt: string, id: string): Promise<Scored | null> {
+  /**
+   * How one note scores for a prompt, in its own scope, next to the active rules it would compete
+   * with. `draft` replaces what the note is matched with (rule text, `when`, examples,
+   * counter-examples, triggers) without saving anything, so a change can be tried first; a note
+   * waiting in the inbox is scored as if it were active. null: unknown, or loaded at session
+   * start instead of matched.
+   */
+  async explainNote(prompt: string, id: string, draft: Partial<MatchParts> = {}): Promise<Scored | null> {
     const note = this.store.get(id);
     if (!note) return null;
     await this.index.sync();
     const scopes = [...new Set(["global", note.meta.scope])];
-    return (await explain(prompt, scopes, this, this.config.retrieval, Number.POSITIVE_INFINITY)).find((r) => r.id === note.meta.id) ?? null;
+    const parts: MatchParts = { body: note.body, when: note.meta.when, examples: note.meta.examples, not: note.meta.not, triggers: note.meta.triggers, ...draft };
+    const override = await this.index.build({ id: note.meta.id, scope: note.meta.scope, status: "active", tags: note.meta.tags }, parts);
+    return (await explain(prompt, scopes, this, this.config.retrieval, Number.POSITIVE_INFINITY, { override })).find((r) => r.id === note.meta.id) ?? null;
   }
 
   /**
@@ -133,7 +154,7 @@ export class Garuna {
       text,
       scopesFor(ctx),
       this,
-      { agent: input.agent, session: sid, exclude: seen, via: "action", tool: input.tool.slice(0, 80), project: ctx.project },
+      { agent: input.agent, session: sid, exclude: seen, via: "action", tool: input.tool.slice(0, 80), project: ctx.project, also: actionTriggerText(input.tool, input.input) },
       { ...this.config.retrieval, calMin: this.config.actions.calMin, lexWeight: this.config.actions.lexWeight },
     );
     if (sid && items.length) {
@@ -230,10 +251,71 @@ export class Garuna {
     return this.store.get(id)!;
   }
 
-  async reject(id: string): Promise<StoredNote> {
-    const n = this.store.setStatus(id, "rejected");
+  /**
+   * Turns a lesson down for good. `reason` says why (REJECT_REASONS): it is kept on the note and
+   * shown to the extractor, so the same kind of lesson stops being proposed.
+   */
+  async reject(id: string, reason?: string): Promise<StoredNote> {
+    if (reason !== undefined && !(REJECT_REASONS as readonly string[]).includes(reason)) throw new Error(`unknown reason "${reason}": use ${REJECT_REASONS.join(", ")}`);
+    if (!this.store.get(id)) throw new Error(`note not found: ${id}`);
+    if (reason) this.store.update(id, (d) => void (d.meta.rejected_reason = reason as RejectReason));
+    const n = this.store.setStatus(id, "rejected", reason ? { why: reason } : {});
     await this.index.sync();
     return n;
+  }
+
+  /**
+   * Changes a note by hand: its text, where it applies, its tags, and what it is matched with.
+   * An empty `when`, or an empty list, removes that field. Logged with the fields that changed,
+   * so an edit made before approving counts as a correction of the proposal.
+   */
+  async edit(id: string, change: NoteEdit, via = "manual"): Promise<StoredNote> {
+    const cur = this.store.get(id);
+    if (!cur) throw new Error(`note not found: ${id}`);
+    const list = (xs: string[]) => [...new Set(xs.map((x) => String(x).trim()).filter(Boolean))].slice(0, 12);
+    const changed: string[] = [];
+    this.store.update(id, (n) => {
+      const set = <K extends "scope" | "tags" | "when" | "examples" | "not" | "triggers">(k: K, v: unknown) => {
+        if (JSON.stringify(n.meta[k] ?? null) === JSON.stringify(v ?? null)) return;
+        if (v === undefined) delete n.meta[k];
+        else (n.meta as Record<string, unknown>)[k] = v;
+        changed.push(k);
+      };
+      if (typeof change.body === "string" && change.body.trim() && change.body.trim() !== n.body) {
+        n.body = change.body.trim();
+        changed.push("body");
+      }
+      if (typeof change.scope === "string") set("scope", change.scope);
+      if (change.tags) set("tags", list(change.tags).map((t) => t.toLowerCase()));
+      if (typeof change.when === "string") set("when", change.when.trim().slice(0, 300) || undefined);
+      for (const k of ["examples", "not", "triggers"] as const) if (change[k]) set(k, list(change[k]!).length ? list(change[k]!) : undefined);
+    });
+    if (changed.length) this.store.log({ type: "edited", id, via, changed, ...(cur.meta.status === "inbox" ? { inbox: true } : {}) });
+    await this.index.sync();
+    return this.store.get(id)!;
+  }
+
+  /**
+   * What each lesson waiting in the inbox sits next to, so the inbox can be read by topic: the
+   * rules in use that say nearly the same, the other waiting lessons about it, and the closest
+   * lesson that was turned down, with why. Closeness is of rule text, as for duplicates.
+   */
+  async inboxContext(near = RELATED): Promise<Record<string, { active: { id: string; score: number }[]; inbox: { id: string; score: number }[]; rejected?: { id: string; score: number; reason?: string } }>> {
+    await this.index.sync();
+    const scopes = [...new Set(this.store.list().notes.map((n) => n.meta.scope))];
+    const waiting = this.index.candidates(scopes, ["inbox"]);
+    const out: Awaited<ReturnType<Garuna["inboxContext"]>> = {};
+    for (const n of waiting) {
+      const close = (statuses: Status[]) =>
+        this.index
+          .nearest(n.vector, scopes, statuses)
+          .filter((x) => x.note.id !== n.id && x.score >= near)
+          .slice(0, 3)
+          .map((x) => ({ id: x.note.id, score: Math.round(x.score * 1000) / 1000 }));
+      const [turned] = close(["rejected"]);
+      out[n.id] = { active: close(["active"]), inbox: close(["inbox"]), ...(turned ? { rejected: { ...turned, reason: this.store.get(turned.id)?.meta.rejected_reason } } : {}) };
+    }
+    return out;
   }
 
   /** A draft of one rule in place of several that cover the same thing. Saves nothing. */

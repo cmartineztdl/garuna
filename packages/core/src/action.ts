@@ -33,6 +33,12 @@ export function actionText(tool: string, input: unknown, maxChars = 600): string
   return text.replace(/[ \t]+/g, " ").trim().slice(0, maxChars);
 }
 
+/** Where a note's triggers are also looked for at action time: the tool's name and the raw command, which the matched text may leave out. */
+export function actionTriggerText(tool: string, input: unknown, maxChars = 2000): string {
+  const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  return `${tool}\n${typeof i.command === "string" ? i.command : ""}`.slice(0, maxChars);
+}
+
 /**
  * Thresholds for action text, stricter than for prompts: most tool calls are routine, and a
  * shared word ("version", "files") says less in a command than in a request. Tuned on the

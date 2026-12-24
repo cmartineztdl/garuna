@@ -21,9 +21,9 @@ the doc in the same change and say so.
 - `bun install` · `bun run test` · `bun run typecheck` ·
   `bun scripts/check-versions.ts` · `bun scripts/build-npm.ts` (the npm
   package users install; it bundles everything and brings its own Bun)
-- Evals (in `packages/core`): `bun run eval:retrieval` (local, free) and
-  `bun run eval:extraction --runs 3` (calls the extractor model: ask before
-  running it).
+- Evals (in `packages/core`): `bun run eval:retrieval` (local, free),
+  `bun run eval:extraction --runs 3` and `bun run eval:judge --runs 3` (these
+  two call the extractor model: ask before running them).
 - Try the CLI from source: `bun packages/cli/src/index.ts <cmd>`. For anything
   that writes, use a throwaway store: `GARUNA_STORE=$(mktemp -d)`.
 

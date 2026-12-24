@@ -46,3 +46,16 @@ test("shows how often each note was injected, and can sort by it", async () => {
   expect(detail).toContain("3 times (7 days: 3, 30 days: 3) in 3 sessions");
   expect(strip(renderScreen({ tab: 4, cursor: 0, detail: false, message: "" }, notes, 120, 20))).toContain("Archived (0)");
 });
+
+test("asks why before rejecting, and shows the reason and the match fields in details", async () => {
+  const g = Garuna.open({ config: ConfigSchema.parse({ storePath: tempDir() }), embedder: new FakeEmbedder(), llm: null });
+  const n = g.store.create({ body: "Restart Metro.", scope: "global", status: "inbox" });
+  const asking = strip(renderScreen({ tab: 0, cursor: 0, detail: false, message: "", asking: n.meta.id }, g.store.list().notes, 140, 20));
+  expect(asking).toContain("why? 1 covered · 2 one-off · 3 not-agent · 4 wrong · 5 not-worth");
+  await g.reject(n.meta.id, "one-off");
+  await g.edit(n.meta.id, { when: "after changing a file in a worktree", triggers: ["metro"] });
+  const detail = strip(renderScreen({ tab: 3, cursor: 0, detail: true, message: "" }, g.store.list().notes, 140, 24));
+  expect(detail).toContain("turned down   one-off");
+  expect(detail).toContain("when          after changing a file in a worktree");
+  expect(detail).toContain("triggers      metro");
+});

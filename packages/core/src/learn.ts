@@ -1,7 +1,8 @@
 import type { Config } from "./config";
 import { detectContext, type ProjectContext, scopesFor } from "./context";
 import type { Embedder } from "./embed";
-import { EXTRACT_PROMPT_VERSION, extractLessons, generateExamples, judge, type Lesson, type LLM } from "./extract";
+import { amendRule, EXTRACT_PROMPT_VERSION, extractLessons, generateExamples, judge, type Lesson, type LLM, type TurnedDown } from "./extract";
+import { REJECT_REASON_TEXT, type RejectReason } from "./note";
 import type { NoteIndex } from "./index-db";
 import { redact } from "./privacy";
 import type { Store } from "./store";
@@ -17,8 +18,24 @@ export interface LearnInput {
 }
 
 export type LessonOutcome =
-  | { kind: "created"; id: string; status: "active" | "inbox"; supersedes: string[] }
-  | { kind: "duplicate"; of: string; rejected?: boolean };
+  | { kind: "created"; id: string; status: "active" | "inbox"; supersedes: string[]; amends?: string }
+  | { kind: "duplicate"; of: string; rejected?: boolean }
+  /** Folded into a lesson that was still waiting in the inbox. */
+  | { kind: "amended"; id: string };
+
+/**
+ * What the user turned down and why, most recent first, for the extractor. "covered" is left
+ * out: it says the rule was already there, not that the lesson was the wrong kind.
+ */
+export function turnedDown(store: Store, max: number): TurnedDown[] {
+  if (max <= 0) return [];
+  return store
+    .list()
+    .notes.filter((n) => n.meta.status === "rejected" && n.meta.rejected_reason && n.meta.rejected_reason !== "covered")
+    .sort((a, b) => (a.meta.updated < b.meta.updated ? 1 : -1))
+    .slice(0, max)
+    .map((n) => ({ text: n.body, why: REJECT_REASON_TEXT[n.meta.rejected_reason as RejectReason] ?? n.meta.rejected_reason! }));
+}
 
 export interface LearnResult {
   skipped?: string;
@@ -48,12 +65,16 @@ export async function learn(
   const { windows, dropped } = renderWindows(input.turns, cfg.maxTranscriptChars, cfg.maxWindows);
   if (dropped) deps.store.log({ type: "learn-truncated", agent: input.agent, session: input.session, droppedWindows: dropped });
   const lessons: Lesson[] = [];
-  for (const w of windows) lessons.push(...(await extractLessons(deps.llm, privacy.redact ? redact(w) : w, ctx, { discoveries: cfg.discoveries, language: cfg.language })));
+  const declined = turnedDown(deps.store, cfg.feedbackExamples);
+  for (const w of windows) lessons.push(...(await extractLessons(deps.llm, privacy.redact ? redact(w) : w, ctx, { discoveries: cfg.discoveries, language: cfg.language, turnedDown: declined })));
 
   // Duplicates are looked for in every scope visible here, not only the lesson's own:
   // the same rule must not exist as both global and project.
   const visible = scopesFor(ctx);
   const results: LearnResult["lessons"] = [];
+  /** Notes that keep the example prompts of the rule they amend. */
+  const keepExamples = new Set<string>();
+  const short = (id: string) => id.slice(-6);
   for (const lesson of lessons) {
     await deps.index.sync(); // includes notes created for earlier lessons of this session
     const scope = resolveScope(lesson.scope, ctx);
@@ -74,31 +95,91 @@ export async function learn(
       continue;
     }
 
+    const discovery = lesson.kind === "discovery";
     const close = neighbours.filter((n) => n.score >= cfg.conflictThreshold).slice(0, cfg.judgeTopK);
-    const relations = await judge(deps.llm, lesson.text, close.map((n) => n.note.body));
-    const dupIdx = relations.indexOf("duplicate");
+    // The same rule in use in another project (a session that moved between repositories, or a
+    // habit of the user's that isn't about one repo). Those scopes aren't visible from here, so
+    // the search above can't see it and the rule used to be written once per project.
+    const others = scope === "global" || scope.startsWith("project:") ? [...new Set(deps.store.list().notes.map((n) => n.meta.scope))].filter((s) => s.startsWith("project:") && s !== scope && !visible.includes(s)) : [];
+    const far = discovery ? undefined : deps.index.nearest(vec!, others, ["active"])[0];
+    const elsewhere = far && far.score >= cfg.conflictThreshold ? far : undefined;
+    const relations = await judge(deps.llm, lesson.text, [...close, ...(elsewhere ? [elsewhere] : [])].map((n) => n.note.body));
+    const dupIdx = relations.slice(0, close.length).indexOf("duplicate");
     if (dupIdx >= 0) {
       duplicate(close[dupIdx]!.note);
       continue;
     }
+    const twin = elsewhere && (elsewhere.score >= cfg.dedupeThreshold || relations[close.length] === "duplicate") ? elsewhere.note : undefined;
     // Only a rule in the same scope is replaced: a project exception must not retire a global rule.
     const supersedes = close.filter((n, i) => relations[i] === "contradicts" && n.note.status === "active" && n.note.scope === scope).map((n) => n.note.id);
     const conflicts = close.filter((n, i) => relations[i] === "contradicts" && n.note.status === "active" && n.note.scope !== scope).map((n) => n.note.id);
+    const source = { agent: input.agent, session: input.session, project: ctx.project, date: new Date().toISOString().slice(0, 10), prompt: EXTRACT_PROMPT_VERSION };
+    const expires = lesson.expires_in_days ? { expires: new Date(Date.now() + lesson.expires_in_days * 86_400_000).toISOString().slice(0, 10) } : {};
 
-    const broad = scope === "global" || lesson.tags.includes("always");
+    // A lesson that adds to a rule already there (a detail, an exception) belongs in that rule:
+    // written as a second note, the two drift apart and both have to be kept up. So the rule is
+    // proposed again with the addition, and approving it retires the old wording.
+    const refined = twin ? undefined : close.find((n, i) => relations[i] === "refines" && n.note.scope === scope && n.note.status !== "rejected")?.note;
+    const old = refined && deps.store.get(refined.id);
+    if (old) {
+      let text = "";
+      try {
+        text = redact(await amendRule(deps.llm, old.body, lesson.text, cfg.language));
+      } catch (e) {
+        deps.store.log({ type: "learn-error", stage: "amend", error: (e as Error).message });
+      }
+      if (text && old.meta.status === "inbox") {
+        // Nobody has approved the old wording yet: the waiting lesson simply gets better.
+        deps.store.update(old.meta.id, (d) => {
+          d.body = text;
+          d.meta.tags = [...new Set([...d.meta.tags, ...lesson.tags])].slice(0, 6);
+          d.meta.confidence = Math.max(d.meta.confidence, lesson.confidence);
+        });
+        deps.store.log({ type: "amended", id: old.meta.id, agent: input.agent, session: input.session });
+        recordEvidence(deps.store, old.meta.id, input, cfg);
+        results.push({ lesson, outcome: { kind: "amended", id: old.meta.id } });
+        continue;
+      }
+      if (text) {
+        const note = deps.store.create({
+          body: text,
+          scope,
+          tags: [...new Set([...old.meta.tags, ...lesson.tags])].slice(0, 6),
+          confidence: lesson.confidence,
+          status: "inbox",
+          supersedes: [...new Set([old.meta.id, ...supersedes])],
+          reason: `Adds to ${short(old.meta.id)} what a later session taught: "${redact(lesson.text).replace(/\s+/g, " ").slice(0, 300)}"`,
+          ...(old.meta.kind ? { kind: old.meta.kind } : {}),
+          ...expires,
+          source,
+        });
+        // The situations stay the same: what the rule is matched with carries over.
+        deps.store.update(note.meta.id, (d) => {
+          for (const k of ["examples", "when", "not", "triggers"] as const) if (old.meta[k] !== undefined) (d.meta as Record<string, unknown>)[k] = old.meta[k];
+        });
+        if (old.meta.examples?.length) keepExamples.add(note.meta.id);
+        results.push({ lesson, outcome: { kind: "created", id: note.meta.id, status: "inbox", supersedes: note.meta.supersedes, amends: old.meta.id } });
+        continue;
+      }
+    }
+
+    const finalScope = twin ? "global" : scope;
+    const broad = finalScope === "global" || lesson.tags.includes("always");
     // A discovery is the agent's own conclusion, not the user's word: it is never written unreviewed.
-    const discovery = lesson.kind === "discovery";
-    const status = lesson.confidence >= cfg.autoWriteThreshold && !(cfg.reviewBroad && broad) && !discovery && !input.review ? "active" : "inbox";
+    // Neither is a rule widened to every project.
+    const status = lesson.confidence >= cfg.autoWriteThreshold && !(cfg.reviewBroad && broad) && !discovery && !input.review && !twin ? "active" : "inbox";
+    if (twin) supersedes.push(twin.id);
     const note = deps.store.create({
       body: redact(lesson.text),
-      scope,
+      scope: finalScope,
       tags: lesson.tags,
       confidence: lesson.confidence,
       status,
       supersedes,
+      ...(twin ? { reason: `The same rule is in use in ${twin.scope.slice(8)} (${short(twin.id)}) and came up again in ${ctx.project}. One rule for every project would replace it.` } : {}),
       ...(discovery ? { kind: "discovery" as const } : {}),
-      ...(lesson.expires_in_days ? { expires: new Date(Date.now() + lesson.expires_in_days * 86_400_000).toISOString().slice(0, 10) } : {}),
-      source: { agent: input.agent, session: input.session, project: ctx.project, date: new Date().toISOString().slice(0, 10) },
+      ...expires,
+      source,
     });
     if (conflicts.length) deps.store.log({ type: "conflict", id: note.meta.id, with: conflicts });
     // Inbox notes carry the intent; the supersede happens on approval.
@@ -106,7 +187,7 @@ export async function learn(
     results.push({ lesson, outcome: { kind: "created", id: note.meta.id, status, supersedes } });
   }
   if (cfg.examples.enabled) {
-    const created = results.flatMap((r) => (r.outcome.kind === "created" ? [r.outcome.id] : []));
+    const created = results.flatMap((r) => (r.outcome.kind === "created" && !keepExamples.has(r.outcome.id) ? [r.outcome.id] : []));
     await addExamples(deps, cfg, created);
   }
   await deps.index.sync();

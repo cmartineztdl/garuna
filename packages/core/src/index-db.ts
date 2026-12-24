@@ -13,11 +13,29 @@ export interface IndexedNote {
   body: string;
   /** Embedding of the rule text. */
   vector: Float32Array;
-  /** Embeddings of the rule text, then of each example prompt. */
+  /** Embeddings of the rule text, then of `when` (if any), then of each example prompt. */
   vectors: Float32Array[];
   /** Per vector: mean and standard deviation of its cosine against generic prompts. */
   cal: [number, number][];
+  /** First vector that is matched against prompts: 1 when the note has a `when` line (the rule text then only serves duplicates and search). */
+  from: number;
+  /** Embeddings of the prompts the note must not come up for. */
+  neg: Float32Array[];
+  /** Text whose words count for the word bonus: `when` if there is one, else the rule text. */
+  match: string;
+  triggers: string[];
 }
+
+/** What a note is matched with, as written in its frontmatter. */
+export interface MatchParts {
+  body: string;
+  when?: string;
+  examples?: string[];
+  not?: string[];
+  triggers?: string[];
+}
+
+const clean = (xs?: string[]) => (xs ?? []).map((x) => x.trim()).filter(Boolean);
 
 export interface SyncResult {
   added: number;
@@ -35,6 +53,8 @@ export interface NoteScore {
   best: number;
   /** Best calibrated score over rule text and examples: (cos − mean) / sd. */
   cal: number;
+  /** Closest counter-example (`not`), or -1. At or above `best`, the note stays out. */
+  neg: number;
 }
 
 const toBlob = (vs: Float32Array[]) => {
@@ -60,6 +80,15 @@ function calibrate(v: Float32Array, background: Float32Array[]): [number, number
   return [mean, Math.max(sd, 0.01)]; // floor: a note that matches nothing generic must not explode
 }
 
+type Extra = Pick<IndexedNote, "from" | "match" | "triggers">;
+const partsOf = (n: StoredNote): MatchParts => ({ body: n.body, when: n.meta.when, examples: n.meta.examples, not: n.meta.not, triggers: n.meta.triggers });
+/** Texts embedded for matching, in order: rule text, `when`, examples. */
+const positives = (p: MatchParts) => [p.body, ...clean(p.when ? [p.when] : []), ...clean(p.examples)];
+const extraOf = (p: MatchParts): Extra => {
+  const when = p.when?.trim();
+  return { from: when ? 1 : 0, match: when || p.body, triggers: clean(p.triggers) };
+};
+
 /**
  * Rebuildable cache of note metadata + embeddings. Brute-force cosine search is
  * fine for thousands of short notes; swap in sqlite-vec behind this class if needed.
@@ -83,9 +112,10 @@ export class NoteIndex {
   /**
    * Vectors from different models, background sets or index layouts must never mix: rebuild on change.
    * v4: rule text + example prompts per note, each with a calibration against BACKGROUND_PROMPTS.
+   * v5: a `when` line matched instead of the rule text, counter-examples and triggers.
    */
   private ensureLayout(): void {
-    const want = `${this.embedder.modelId}@${this.embedder.dim}@v4@bg${Bun.hash(BACKGROUND_PROMPTS.join("\n")).toString(16)}`;
+    const want = `${this.embedder.modelId}@${this.embedder.dim}@v5@bg${Bun.hash(BACKGROUND_PROMPTS.join("\n")).toString(16)}`;
     const row = this.db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'model'").get();
     if (String(row?.value ?? "") !== want) {
       this.db.exec("DROP TABLE IF EXISTS notes");
@@ -94,7 +124,8 @@ export class NoteIndex {
     }
     this.db.exec(`CREATE TABLE IF NOT EXISTS notes (
       id TEXT PRIMARY KEY, scope TEXT NOT NULL, status TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]',
-      body TEXT NOT NULL, hash TEXT NOT NULL, vectors BLOB NOT NULL, cal TEXT NOT NULL)`);
+      body TEXT NOT NULL, hash TEXT NOT NULL, vectors BLOB NOT NULL, cal TEXT NOT NULL,
+      neg BLOB NOT NULL, extra TEXT NOT NULL)`);
   }
 
   private async backgroundVectors(): Promise<Float32Array[]> {
@@ -115,20 +146,23 @@ export class NoteIndex {
       this.db.query<{ id: string; hash: string }, []>("SELECT id, hash FROM notes").all().map((r) => [r.id, r.hash]),
     );
     const stale: StoredNote[] = notes.filter((n) => existing.get(n.meta.id) !== n.hash);
-    const texts = stale.map((n) => [n.body, ...(n.meta.examples ?? [])]);
+    const parts = stale.map((n) => partsOf(n));
+    const texts = parts.map((p) => [...positives(p), ...clean(p.not)]);
     const flat = texts.length ? await this.embedder.embed(texts.flat(), "query") : [];
     const bg = stale.length ? await this.backgroundVectors() : [];
     const upsert = this.db.query(
-      "INSERT OR REPLACE INTO notes (id, scope, status, tags, body, hash, vectors, cal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO notes (id, scope, status, tags, body, hash, vectors, cal, neg, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const seen = new Set(notes.map((n) => n.meta.id));
     const gone = [...existing.keys()].filter((id) => !seen.has(id));
     this.db.transaction(() => {
       let o = 0;
       stale.forEach((n, i) => {
-        const vs = flat.slice(o, o + texts[i]!.length);
+        const all = flat.slice(o, o + texts[i]!.length);
         o += texts[i]!.length;
-        upsert.run(n.meta.id, n.meta.scope, n.meta.status, JSON.stringify(n.meta.tags), n.body, n.hash, toBlob(vs), JSON.stringify(vs.map((v) => calibrate(v, bg))));
+        const p = parts[i]!;
+        const vs = all.slice(0, positives(p).length);
+        upsert.run(n.meta.id, n.meta.scope, n.meta.status, JSON.stringify(n.meta.tags), n.body, n.hash, toBlob(vs), JSON.stringify(vs.map((v) => calibrate(v, bg))), toBlob(all.slice(vs.length)), JSON.stringify(extraOf(p)));
       });
       for (const id of gone) this.db.query("DELETE FROM notes WHERE id = ?").run(id);
     })();
@@ -146,8 +180,8 @@ export class NoteIndex {
     const rows = this.db
       .query<{ id: string; hash: string }, string[]>(`SELECT id, hash FROM notes WHERE scope IN (${sp}) AND status IN (${st})`)
       .all(...scopes, ...statuses);
-    const full = this.db.query<{ id: string; scope: string; status: Status; tags: string; body: string; hash: string; vectors: Uint8Array; cal: string }, [string]>(
-      "SELECT id, scope, status, tags, body, hash, vectors, cal FROM notes WHERE id = ?",
+    const full = this.db.query<{ id: string; scope: string; status: Status; tags: string; body: string; hash: string; vectors: Uint8Array; cal: string; neg: Uint8Array; extra: string }, [string]>(
+      "SELECT id, scope, status, tags, body, hash, vectors, cal, neg, extra FROM notes WHERE id = ?",
     );
     const out: IndexedNote[] = [];
     for (const { id, hash } of rows) {
@@ -159,7 +193,7 @@ export class NoteIndex {
       const r = full.get(id);
       if (!r) continue;
       const vectors = fromBlob(r.vectors, this.embedder.dim);
-      const note = { id: r.id, scope: r.scope, status: r.status, body: r.body, tags: JSON.parse(r.tags) as string[], vector: vectors[0]!, vectors, cal: JSON.parse(r.cal) as [number, number][] };
+      const note: IndexedNote = { id: r.id, scope: r.scope, status: r.status, body: r.body, tags: JSON.parse(r.tags) as string[], vector: vectors[0]!, vectors, cal: JSON.parse(r.cal) as [number, number][], neg: fromBlob(r.neg, this.embedder.dim), ...(JSON.parse(r.extra) as Extra) };
       this.decoded.set(id, { hash: r.hash, note });
       out.push(note);
     }
@@ -174,27 +208,47 @@ export class NoteIndex {
       .sort((a, b) => b.score - a.score);
   }
 
-  /** Every candidate scored against a query, over rule text and example prompts. Hot path: plain loops. */
-  score(vector: Float32Array, scopes: string[], statuses: Status[] = ["active"]): NoteScore[] {
+  /**
+   * Every candidate scored against a query, over what each note is matched with (its `when` line
+   * or rule text, and its example prompts). Hot path: plain loops. `override` stands in for the
+   * stored note with the same id, or is added: a draft being tried before it is saved.
+   */
+  score(vector: Float32Array, scopes: string[], statuses: Status[] = ["active"], override?: IndexedNote): NoteScore[] {
     const dim = vector.length;
     const out: NoteScore[] = [];
-    for (const note of this.candidates(scopes, statuses)) {
+    const dot = (v: Float32Array) => {
+      let c = 0;
+      for (let k = 0; k < dim; k++) c += vector[k]! * v[k]!;
+      return c;
+    };
+    const pool = override ? [...this.candidates(scopes, statuses).filter((n) => n.id !== override.id), override] : this.candidates(scopes, statuses);
+    for (const note of pool) {
       let best = -1;
       let cal = Number.NEGATIVE_INFINITY;
       let rule = 0;
       for (let i = 0; i < note.vectors.length; i++) {
-        const v = note.vectors[i]!;
-        let c = 0;
-        for (let k = 0; k < dim; k++) c += vector[k]! * v[k]!;
+        const c = dot(note.vectors[i]!);
         if (i === 0) rule = c;
+        if (i < note.from) continue;
         const m = note.cal[i];
         const z = m ? (c - m[0]) / m[1] : c;
         if (c > best) best = c;
         if (z > cal) cal = z;
       }
-      out.push({ note, score: rule, best, cal });
+      let neg = -1;
+      for (const v of note.neg) neg = Math.max(neg, dot(v));
+      out.push({ note, score: rule, best, cal, neg });
     }
     return out;
+  }
+
+  /** A note as the index would hold it, without storing it: for trying a draft against a prompt. */
+  async build(base: Pick<IndexedNote, "id" | "scope" | "status" | "tags">, p: MatchParts): Promise<IndexedNote> {
+    const pos = positives(p);
+    const all = await this.embedder.embed([...pos, ...clean(p.not)], "query");
+    const bg = await this.backgroundVectors();
+    const vectors = all.slice(0, pos.length);
+    return { ...base, body: p.body, vector: vectors[0]!, vectors, cal: vectors.map((v) => calibrate(v, bg)), neg: all.slice(pos.length), ...extraOf(p) };
   }
 
   close(): void {

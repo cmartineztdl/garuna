@@ -69,6 +69,11 @@ export const ConfigSchema = z.object({
       /** Neighbours at or above this cosine go to the judge (contradictions measured from 0.86). */
       conflictThreshold: z.number().default(0.84),
       judgeTopK: z.number().int().positive().default(3),
+      /**
+       * Lessons the user turned down with a reason, shown to the extractor before each session
+       * (most recent first) so it stops proposing that kind. 0: off.
+       */
+      feedbackExamples: z.number().int().min(0).default(8),
       /** Example prompts per note (matched at retrieval). Languages empty → the rule's own language (measured better). */
       examples: z.object({ enabled: z.boolean().default(true), languages: z.array(z.string()).default([]), backfillPerRun: z.number().int().min(0).default(20) }).prefault({}),
       /** Long sessions are split into windows of maxTranscriptChars; at most this many (most recent) are read. */

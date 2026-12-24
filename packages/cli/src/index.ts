@@ -45,6 +45,8 @@ Memory
   search <query> [--all]                                          Semantic search
   add <text> [--scope global|project|lang:x|stack:x] [--tags a,b] Add a rule by hand
   approve <id...> / reject <id...> / restore <id...>              Change status
+                                                                  reject --reason covered|one-off|not-agent|wrong|not-worth
+                                                                  says why, so that kind of lesson stops being proposed
   edit <id>                                                       Open the note in $EDITOR
   context [--cwd DIR]                                             Show detected project and scopes
   preview <prompt> [--cwd DIR]                                    Show what would be injected for a prompt
@@ -198,6 +200,7 @@ async function main(argv: string[]): Promise<void> {
       "dry-run": { type: "boolean" },
       to: { type: "string" },
       json: { type: "boolean" },
+      reason: { type: "string" },
     },
   });
   const cwd = resolve(o.cwd ?? process.cwd());
@@ -252,7 +255,7 @@ async function main(argv: string[]): Promise<void> {
         if (!o.keep) finishSession(g.store, o.agent!, o.session!);
         if (res.skipped) out(`skipped: ${res.skipped}`);
         for (const { lesson, outcome } of res.lessons)
-          out(outcome.kind === "created" ? `${outcome.status.padEnd(9)} ${outcome.id}  ${lesson.text}` : `duplicate ${outcome.of}  ${lesson.text}`);
+          out(outcome.kind === "created" ? `${outcome.status.padEnd(9)} ${outcome.id}  ${lesson.text}` : outcome.kind === "amended" ? `amended   ${outcome.id}  ${lesson.text}` : `duplicate ${outcome.of}  ${lesson.text}`);
         // Upkeep rides along with learning, at most once a day; its failure is not a learn failure.
         if (g.config.tidy.auto && tidyDue(g.store)) await g.tidy().catch((e) => g.store.log({ type: "tidy-error", error: (e as Error).message }));
       } catch (e) {
@@ -387,8 +390,13 @@ async function main(argv: string[]): Promise<void> {
       out(`  with memory     ${st.promptsWithHits} (${pct(st.promptsWithHits, st.prompts)}), ${st.avgHits.toFixed(2)} notes per prompt`);
       out(`  learning        ${st.learnRuns} runs, ${st.created} created, ${st.duplicates} duplicates, ${st.learnErrors} errors`);
       out(`  review          ${st.approved} approved, ${st.rejected} rejected, ${st.byStatus.inbox ?? 0} waiting`);
+      if (Object.keys(st.rejectedWhy).length) out(`  turned down     ${Object.entries(st.rejectedWhy).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${k}`).join(", ")}`);
       if (st.conflicts) out(`  conflicts       ${st.conflicts} (project rules contradicting broader ones)`);
       out(`  notes           ${Object.entries(st.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}`);
+      if (st.review.length) {
+        out("\nReviewed lessons by extraction prompt (whole memory)");
+        for (const r of st.review) out(`  v${r.prompt.padEnd(4)} kept ${String(r.kept).padStart(3)} · rejected ${String(r.rejected).padStart(3)} (${pct(r.rejected, r.kept + r.rejected)}) · waiting ${r.waiting}`);
+      }
       if (st.topNotes.length) {
         out("\nMost injected");
         for (const n of st.topNotes.slice(0, 5)) out(`  ${String(n.count).padStart(4)}  ${n.id.slice(-6)}  ${n.body}`);
@@ -441,7 +449,7 @@ async function main(argv: string[]): Promise<void> {
       const g = Garuna.open({ llm: null });
       for (const p of pos) {
         const id = resolveId(g, p);
-        const n = cmd === "approve" ? await g.approve(id) : cmd === "reject" ? await g.reject(id) : g.store.setStatus(id, cmd === "archive" ? "archived" : "active", { via: "cli" });
+        const n = cmd === "approve" ? await g.approve(id) : cmd === "reject" ? await g.reject(id, o.reason) : g.store.setStatus(id, cmd === "archive" ? "archived" : "active", { via: "cli" });
         out(`${{ approve: "approved", reject: "rejected", archive: "archived", restore: "restored" }[cmd]}  ${fmtNote(n)}`);
       }
       return;
@@ -494,9 +502,11 @@ async function main(argv: string[]): Promise<void> {
       out(`  bonus:   words in common, plus ${r.projectBoost} for a project rule${r.lexShort && words > r.lexShort ? `; this prompt is long (${words} content words), so common words count for less` : ""}`);
       out("");
       for (const s of rows) {
-        const verdict = s.chosen ? "GIVEN " : s.pass ? "passed" : s.cos < r.minScore ? "far   " : "no    ";
+        const verdict = s.chosen ? "GIVEN " : s.pass ? "passed" : s.blocked ? "held  " : s.cos < r.minScore ? "far   " : "no    ";
         out(`${verdict}  ${s.base.toFixed(1).padStart(5)} + ${s.bonus.toFixed(1)} = ${s.z.toFixed(1).padStart(4)}  ${s.id.slice(-6)}  ${s.body.replace(/\s+/g, " ").slice(0, 70)}`);
         if (s.shared.length) out(`${" ".repeat(29)}in common: ${s.shared.map((w) => (w.length === 5 ? `${w}…` : w)).join(", ")}`);
+        if (s.trigger) out(`${" ".repeat(29)}trigger: ${s.trigger} (given whatever the score)`);
+        if (s.blocked) out(`${" ".repeat(29)}held back: the prompt is closer to one of its "not" examples`);
       }
       if (rows.some((s) => s.pass && !s.chosen)) out(`\n"passed": reached the bar, but left out for scoring well below the best one or for being past the first ${r.topK}.`);
       return;

@@ -131,6 +131,7 @@
   textarea { width: 100%; min-height: 64px; resize: vertical; }
   .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 4px; padding: 6px 12px; cursor: pointer; }
   .btn:hover { border-color: var(--muted); }
+  .btn:disabled { opacity: .45; cursor: default; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
   .btn.danger { color: var(--danger); }
   .card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--stone); border-radius: 4px; padding: 14px 16px; margin-bottom: 10px; }
@@ -158,6 +159,20 @@
   .when .try { display: flex; gap: 6px; }
   .when .try input { flex: 1; min-width: 0; padding: 6px 8px; }
   .verdict { margin-top: 6px; }
+  .verdict .btn { padding: 2px 8px; font-size: 12px; margin-left: 6px; }
+  .match { display: grid; gap: 8px; margin: 8px 0; }
+  .match label { display: grid; gap: 3px; }
+  .match label small { color: var(--muted); }
+  .match input, .match textarea { min-width: 0; padding: 6px 8px; font: inherit; font-size: 13px; }
+  .match textarea { min-height: 0; resize: vertical; }
+  .topic { border-left: 2px solid var(--accent); padding-left: 12px; margin: 0 0 18px; }
+  .topic > h3 { font: 600 12px system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); margin: 0 0 8px; }
+  .near { margin-top: 8px; padding: 6px 10px; border-left: 2px solid var(--stone); background: var(--bg); font-size: 13px; }
+  .near .actions { margin: 6px 0 0; justify-content: flex-start; }
+  .near .btn { padding: 3px 10px; font-size: 12px; }
+  .versions { margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .versions summary { cursor: pointer; }
+  .versions li { margin: 6px 0; }
   .verdict .yes { color: var(--accent); }
   .verdict .no { color: var(--text); }
   h2 { font: 600 16px/1.3 var(--serif); letter-spacing: .02em; margin: 28px 0 10px; }
@@ -282,7 +297,7 @@ const TOKEN = "__GARUNA_TOKEN__";
 // "Retired" is everything that is no longer used, whatever the reason (replaced, rejected, put away).
 const TABS = [["active", "Memory"], ["inbox", "Inbox"], ["usage", "Usage"], ["retired", "Retired"], ["activity", "Activity"]];
 const RETIRED = ["superseded", "rejected", "archived"];
-let state = { tab: "active", notes: [], stats: null, hits: null, days: 30, sort: "new", open: {}, links: [], linksFor: "", sel: null, combine: null, view: "neurons", nl: null, vb: null, firing: {}, pulseAt: 0 };
+let state = { tab: "active", notes: [], stats: null, hits: null, days: 30, sort: "new", open: {}, links: [], linksFor: "", sel: null, combine: null, view: "neurons", nl: null, vb: null, firing: {}, pulseAt: 0, inbox: { context: {}, reasons: {} } };
 
 const usageOf = (id) => state.stats?.usage.perNote[id];
 function ago(ts) {
@@ -331,6 +346,10 @@ async function refresh() {
     // Links between notes only change when the set of active notes does.
     const sig = state.notes.filter((n) => n.meta.status === "active").map((n) => n.meta.id + n.meta.updated).join();
     if (sig !== state.linksFor) { state.links = (await api("/api/links")).links; state.linksFor = sig; }
+    // What each waiting lesson sits next to; it changes with any note, and only the inbox reads it.
+    const all = state.notes.map((n) => n.meta.id + n.meta.updated).join();
+    // Not waited for: the first answer embeds every note, and the page must not sit blank meanwhile.
+    if (all !== state.inboxFor) { state.inboxFor = all; api("/api/inbox").then((r) => { state.inbox = r; if (state.tab !== "active" && !state.busy && !document.querySelector(".editor, .when[open], .choose")) render(); }).catch(showError); }
     showError(null);
     render();
   } catch (e) { showError(e); }
@@ -346,8 +365,9 @@ function renderNav() {
         : id === "retired" ? h("span", { class: "count" }, RETIRED.reduce((t, k) => t + (state.stats?.byStatus[k] ?? 0), 0)) : null)));
 }
 
-function noteCard(n, score) {
+function noteCard(n, score, ctx) {
   const body = h("div", { class: "body" }, n.body);
+  const below = h("div", {});
   const actions = h("div", { class: "actions" });
   const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
   const edit = () => {
@@ -360,12 +380,22 @@ function noteCard(n, score) {
       h("label", {}, "Applies to", where),
       h("label", { title: "Short topic words. The tag \"always\" loads the rule at the start of every session instead of matching it to prompts." }, "Tags", tags)));
     ta.focus();
-    actions.replaceChildren(
-      act("Save", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ body: ta.value, scope: where.value, tags: tags.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) }) }), "primary"),
-      h("button", { class: "btn", onclick: () => render(true) }, "Cancel"));
+    const save = () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ body: ta.value, scope: where.value, tags: tags.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) }) });
+    // A lesson that is almost right is fixed and approved in one step, not approved and then looked for.
+    actions.replaceChildren(...[
+      n.meta.status === "inbox" ? act("Save and approve", () => save().then(() => api(`/api/notes/${n.meta.id}/approve`, { method: "POST" })), "primary") : null,
+      act("Save", save, n.meta.status === "inbox" ? "" : "primary"),
+      h("button", { class: "btn", onclick: () => render(true) }, "Cancel")].filter(Boolean));
   };
   const s = n.meta.status;
-  if (s === "inbox") actions.append(act("Approve", () => api(`/api/notes/${n.meta.id}/approve`, { method: "POST" }), "primary"), act("Reject", () => api(`/api/notes/${n.meta.id}/reject`, { method: "POST" }), "danger"));
+  const rejectAs = (reason) => runThen(() => api(`/api/notes/${n.meta.id}/reject`, { method: "POST", body: JSON.stringify(reason ? { reason } : {}) }));
+  // Why not: one click, kept with the note and shown to the model that proposes lessons.
+  const askWhy = () => below.replaceChildren(h("div", { class: "choose" },
+    h("div", { class: "muted" }, "Why not? The reason stays with the lesson and is shown to the model that proposes lessons, so this kind stops coming."),
+    Object.entries(state.inbox.reasons).map(([k, label]) => h("button", { class: "opt", onclick: rejectAs(k) }, h("b", {}, label[0].toUpperCase() + label.slice(1)))),
+    h("button", { class: "opt", onclick: rejectAs() }, h("b", {}, "No reason"), h("small", {}, "It is still never learned again.")),
+    h("button", { class: "opt", onclick: () => below.replaceChildren() }, h("b", {}, "Cancel"))));
+  if (s === "inbox") actions.append(act("Approve", () => api(`/api/notes/${n.meta.id}/approve`, { method: "POST" }), "primary"), h("button", { class: "btn", onclick: edit }, "Edit"), h("button", { class: "btn danger", onclick: askWhy }, "Reject"));
   if (s === "active") actions.append(h("button", { class: "btn", onclick: edit }, "Edit"), Object.assign(act("Remove", () => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify({ status: "archived" }) }), "danger"), { title: "Stop using this rule. It moves to Retired and can be restored." }));
   // A replaced rule is only restored by undoing its replacement, or it would sit next to the rule that contains it.
   const replacement = s === "superseded" ? state.notes.find((x) => x.meta.id === n.meta.superseded_by && x.meta.status === "active") : null;
@@ -384,27 +414,81 @@ function noteCard(n, score) {
         u ? ["injected ", h("b", {}, `${u.total}×`), ` · last ${ago(u.last)} `] : "never injected ",
         u ? h("button", { class: "linkbtn", onclick: () => { state.open[n.meta.id] = !state.open[n.meta.id]; history.hidden = !state.open[n.meta.id]; if (!history.hidden) loadHistory(); } }, "history") : null)
     : null;
-  // What makes this rule come up: its example prompts, and a box to try one.
+  // What makes this rule come up, kept apart from what the agent is told: a line for the
+  // situation, example prompts, prompts it must stay out of, and words that always bring it up.
+  // All of it can be changed and tried against a prompt before anything is saved.
   const always = (n.meta.tags || []).includes("always");
-  const verdict = h("div", { class: "verdict", "aria-live": "polite" });
-  const tryIt = h("input", { type: "text", placeholder: "Try a prompt…", "aria-label": "Try a prompt against this rule" });
-  const runTry = async () => {
-    if (!tryIt.value.trim()) return;
-    try {
-      const { row } = await api("/api/why", { method: "POST", body: JSON.stringify({ prompt: tryIt.value, id: n.meta.id }) });
-      if (!row) return verdict.replaceChildren("Not matched to prompts.");
-      const parts = `meaning ${row.base.toFixed(1)}${row.bonus ? ` + ${row.bonus.toFixed(1)} for ${row.shared.length ? `words in common (${row.shared.map((w) => (w.length === 5 ? w + "…" : w)).join(", ")})` : "being a project rule"}` : ""}`;
-      verdict.replaceChildren(h("b", { class: row.chosen ? "yes" : "no" }, row.chosen ? "Would be added. " : row.pass ? "Reaches the bar, but another rule fits better. " : row.far ? "Would not be added: too far in meaning. " : "Would not be added. "),
-        `Scores ${row.total.toFixed(1)} of the ${row.need} needed: ${parts}.`);
-    } catch (e) { showError(e); }
+  const matchPanel = () => {
+    if (s !== "active" && s !== "inbox") return null;
+    const key = "w:" + n.meta.id;
+    const shell = (...kids) => h("details", { class: "when", open: !!state.open[key], ontoggle: (e) => { state.open[key] = e.target.open; } }, h("summary", {}, "When it comes up"), kids);
+    if (always) return shell(h("p", {}, "At the start of every session (it has the tag \"always\"), not matched to prompts."));
+    const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
+    const fWhen = h("input", { type: "text", value: n.meta.when || "", placeholder: "e.g. Writing to Jira: creating, editing or commenting on a ticket" });
+    const fEx = h("textarea", { rows: 4 }, (n.meta.examples || []).join("\n"));
+    const fNot = h("textarea", { rows: 2 }, (n.meta.not || []).join("\n"));
+    const fTrig = h("input", { type: "text", value: (n.meta.triggers || []).join(", "), placeholder: "acli, jira, mcp__*slack*" });
+    const draft = () => ({ when: fWhen.value.trim(), examples: lines(fEx.value), not: lines(fNot.value), triggers: fTrig.value.split(",").map((x) => x.trim()).filter(Boolean) });
+    const saved = JSON.stringify(draft());
+    const verdict = h("div", { class: "verdict", "aria-live": "polite" });
+    const tryIt = h("input", { type: "text", placeholder: "Try a prompt…", "aria-label": "Try a prompt against this rule" });
+    const saveBtn = h("button", { class: "btn primary", disabled: true, onclick: runThen(() => api(`/api/notes/${n.meta.id}`, { method: "PATCH", body: JSON.stringify(draft()) })) }, "Save");
+    const note = h("span", { class: "muted" });
+    const changed = () => { const dirty = JSON.stringify(draft()) !== saved; saveBtn.disabled = !dirty; note.textContent = dirty ? "Not saved yet: tests use what is written here." : ""; };
+    for (const f of [fWhen, fEx, fNot, fTrig]) f.oninput = changed;
+    const addTo = (field, label) => h("button", { class: "btn", onclick: () => { field.value = [...lines(field.value), tryIt.value.trim()].join("\n"); changed(); runTry(); } }, label);
+    const runTry = async () => {
+      const prompt = tryIt.value.trim();
+      if (!prompt) return;
+      try {
+        const { row } = await api("/api/why", { method: "POST", body: JSON.stringify({ prompt, id: n.meta.id, draft: draft() }) });
+        if (!row) return verdict.replaceChildren("Not matched to prompts.");
+        const parts = `meaning ${row.base.toFixed(1)}${row.bonus ? ` + ${row.bonus.toFixed(1)} for ${row.shared.length ? `words in common (${row.shared.map((w) => (w.length === 5 ? w + "…" : w)).join(", ")})` : "being a project rule"}` : ""}`;
+        const head = row.trigger ? "Would be added: " : row.blocked ? "Would not be added: " : row.chosen ? "Would be added. " : row.pass ? "Reaches the bar, but another rule fits better. " : row.far ? "Would not be added: too far in meaning. " : "Would not be added. ";
+        const why = row.trigger ? `the prompt contains "${row.trigger}".` : row.blocked ? "the prompt is closer to one of the \"not for\" prompts." : `Scores ${row.total.toFixed(1)} of the ${row.need} needed: ${parts}.`;
+        const has = (f) => lines(f.value).includes(prompt);
+        verdict.replaceChildren(...[h("b", { class: row.chosen ? "yes" : "no" }, head), why,
+          !row.chosen && !row.blocked && !has(fEx) ? addTo(fEx, "It should: add as example") : null,
+          row.chosen && !row.trigger && !has(fNot) ? addTo(fNot, "It should not: add to \"not for\"") : null].filter(Boolean));
+      } catch (e) { showError(e); }
+    };
+    tryIt.onkeydown = (e) => { if (e.key === "Enter") runTry(); };
+    const field = (title, hint, el) => h("label", {}, h("span", {}, h("b", {}, title), " ", h("small", {}, hint)), el);
+    return shell(
+      h("p", {}, s === "inbox" ? "Once approved, it comes up when a prompt, or a command the agent is about to run, is much closer in meaning to what is written here than ordinary requests are." : "When a prompt, or a command the agent is about to run, is much closer in meaning to what is written here than ordinary requests are. The rule text above is what the agent is told; this is only for finding it."),
+      h("div", { class: "match" },
+        field("Situation", "one line. When filled in, prompts are compared with it instead of the rule text, so the rule can be reworded freely.", fWhen),
+        field("Example prompts", "one per line: requests where the rule matters.", fEx),
+        field("Not for", "one per line: requests it must stay out of.", fNot),
+        field("Always when it says", "words or phrases, comma separated (* is a wildcard). Checked in prompts, commands and tool names.", fTrig)),
+      h("div", { class: "try" }, tryIt, h("button", { class: "btn", onclick: runTry }, "Test"), saveBtn), note, verdict);
   };
-  tryIt.onkeydown = (e) => { if (e.key === "Enter") runTry(); };
-  const when = s !== "active" ? null : h("details", { class: "when", open: !!state.open["w:" + n.meta.id], ontoggle: (e) => { state.open["w:" + n.meta.id] = e.target.open; } },
-    h("summary", {}, "When it comes up"),
-    always ? h("p", {}, "At the start of every session (it has the tag \"always\"), not matched to prompts.")
-      : [h("p", {}, "When a prompt, or a command the agent is about to run, is much closer in meaning to this rule than ordinary requests are. It is compared with the rule text and with these example prompts:"),
-         (n.meta.examples || []).length ? h("ul", {}, n.meta.examples.map((x) => h("li", {}, x))) : h("p", {}, "(no example prompts yet)"),
-         h("div", { class: "try" }, tryIt, h("button", { class: "btn", onclick: runTry }, "Test")), verdict]);
+  const when = matchPanel();
+  // How the rule got here: the wordings it replaced, newest first.
+  const earlier = [];
+  const walk = (x) => { for (const id of x.meta.supersedes || []) { const o = state.notes.find((y) => y.meta.id === id); if (o && o.meta.status === "superseded" && !earlier.includes(o) && earlier.length < 30) { earlier.push(o); walk(o); } } };
+  if (s === "active") walk(n);
+  const versions = earlier.length ? h("details", { class: "versions" }, h("summary", {}, `Earlier versions (${earlier.length})`),
+    h("ul", {}, earlier.map((o) => h("li", {}, h("span", { class: "score" }, `${(o.meta.source?.date || o.meta.created.slice(0, 10))} · ${o.meta.scope} · `), o.body)))) : null;
+  // What a waiting lesson sits next to: a rule in use that says nearly the same, or one turned down before.
+  const byId = (id) => state.notes.find((x) => x.meta.id === id);
+  const fold = (o) => async (ev) => {
+    const btn = ev.currentTarget, box = btn.closest(".near"); btn.disabled = true; state.busy = true;
+    try {
+      const ids = [o.meta.id, n.meta.id];
+      const ta = h("textarea", { "aria-label": "The one rule to keep" }, (await api("/api/combine/propose", { method: "POST", body: JSON.stringify({ ids }) })).text || o.body);
+      box.append(h("div", { class: "choose" }, h("div", { class: "muted" }, "This one rule replaces the rule in use and this lesson. Both move to Retired, where you can undo it."), ta,
+        h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: runThen(() => api("/api/combine", { method: "POST", body: JSON.stringify({ ids, text: ta.value }) })) }, "Save as the one rule"), h("button", { class: "btn", onclick: () => render(true) }, "Cancel"))));
+    } catch (e) { showError(e); btn.disabled = false; } finally { state.busy = false; }
+  };
+  const near = s !== "inbox" || !ctx ? null : [
+    ctx.active.map((x) => byId(x.id)).filter((o) => o && !(n.meta.supersedes || []).includes(o.meta.id)).map((o) => h("div", { class: "near" },
+      h("b", {}, "A rule in use says nearly the same"), h("span", { class: "muted" }, ` · ${o.meta.scope}`), h("div", {}, o.body),
+      h("div", { class: "actions" },
+        Object.assign(h("button", { class: "btn", onclick: rejectAs("covered") }, "It's the same: drop this lesson"), { title: "Rejects this lesson as already covered. The rule in use stays as it is." }),
+        Object.assign(h("button", { class: "btn", onclick: fold(o) }, "Write one rule from both…"), { title: "Drafts one rule that says what both say. Nothing changes until you save." })))),
+    ctx.rejected && byId(ctx.rejected.id) ? h("div", { class: "near" }, h("b", {}, "Close to a lesson you turned down"),
+      h("span", { class: "muted" }, ctx.rejected.reason ? ` · ${state.inbox.reasons[ctx.rejected.reason] || ctx.rejected.reason}` : ""), h("div", {}, byId(ctx.rejected.id).body)) : null];
   // A tidy proposal is one new rule that would replace existing ones: say so before the rule,
   // and list what it replaces one by one, so the card doesn't read as two unrelated things.
   const replaced = s === "inbox" ? (n.meta.supersedes || []).map((id) => state.notes.find((x) => x.meta.id === id)).filter(Boolean) : [];
@@ -412,6 +496,8 @@ function noteCard(n, score) {
   const what = !replaced.length ? null
     : r.startsWith("Merges") ? `Proposed: one rule in place of these ${replaced.length}`
     : r.startsWith("Clearer") ? "Proposed: a clearer wording of an existing rule"
+    : r.startsWith("Adds to") ? "Proposed: an existing rule, with what a later session added"
+    : r.startsWith("The same rule is in use") ? "Proposed: one rule for every project in place of a project rule"
     : r.startsWith("The same rule") ? `Proposed: one global rule in place of ${replaced.length} project rules`
     : "Proposed: a replacement for an existing rule";
   return h("div", { class: "card" },
@@ -426,6 +512,7 @@ function noteCard(n, score) {
       h("span", { class: "pill " + s }, n.meta.scope),
       s !== "active" ? h("span", { class: "pill " + s, title: s === "rejected" ? "Not used, and not learned again" : s === "archived" ? "Not used; can be learned again" : "" }, s === "superseded" ? "replaced" : s) : null,
       n.meta.kind === "discovery" ? h("span", { class: "pill kind", title: "Something the agent found out the hard way, not something you said" }, "discovery") : null,
+      s === "rejected" && n.meta.rejected_reason ? h("span", { class: "tag", title: "Why it was turned down" }, state.inbox.reasons[n.meta.rejected_reason] || n.meta.rejected_reason) : null,
       n.meta.expires ? h("span", { class: "tag", title: "Archived automatically after this day" }, `until ${n.meta.expires}`) : null,
       used,
       ...(n.meta.tags || []).map((t) => h("span", { class: "tag" }, t)),
@@ -435,7 +522,10 @@ function noteCard(n, score) {
       score != null ? h("span", { class: "score" }, `match ${score.toFixed(3)}`) : null,
       h("span", { title: n.meta.id, class: "score" }, n.meta.id.slice(-6)),
       actions),
+    near,
+    below,
     when,
+    versions,
     history);
 }
 
@@ -507,7 +597,12 @@ function renderUsage(list) {
       tile(us.created, "lessons created"),
       tile(us.duplicates, "already known"),
       tile(`${us.approved} / ${us.rejected}`, "approved / rejected"),
-      tile(st.byStatus.inbox ?? 0, "waiting for review"))];
+      tile(st.byStatus.inbox ?? 0, "waiting for review")),
+    us.review.length ? [h("h2", {}, "Review by extraction prompt", h("small", {}, "whole memory; the share you turn down is what a prompt change should lower")),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Prompt"), h("th", { class: "n" }, "Kept"), h("th", { class: "n" }, "Turned down"), h("th", { class: "n" }, "Share turned down"), h("th", { class: "n" }, "Waiting"))),
+        h("tbody", {}, us.review.map((r) => h("tr", {}, h("td", {}, r.prompt === "–" ? "unknown" : `v${r.prompt}`), h("td", { class: "n" }, r.kept), h("td", { class: "n" }, r.rejected), h("td", { class: "n" }, pct(r.rejected, r.kept + r.rejected)), h("td", { class: "n" }, r.waiting)))))] : null,
+    Object.keys(us.rejectedWhy).length ? [h("h2", {}, "Why lessons were turned down"),
+      h("div", { class: "tiles" }, Object.entries(us.rejectedWhy).sort((a, b) => b[1] - a[1]).map(([k, v]) => tile(v, state.inbox.reasons[k] || k)))] : null];
   list.replaceChildren(...kids.flat(Infinity).filter(Boolean));
 }
 
@@ -860,12 +955,32 @@ function render(force) {
     items = state.hits.filter((x) => byId[x.id]).map((x) => noteCard(byId[x.id], x.score));
   } else {
     // Inbox: decisions about rules already in use first, then new lessons waiting for review.
-    items = [...state.stats.suggestions.map(decisionCard).filter(Boolean), ...state.notes.filter((n) => n.meta.status === "inbox").map((n) => noteCard(n))];
+    items = [...state.stats.suggestions.map(decisionCard).filter(Boolean), ...inboxTopics()];
   }
   if (!state.hits && state.tab === "inbox") items.unshift(tidyBar());
+  items = items.flat();
   const hasCards = items.some((x) => !x.classList.contains("tidy"));
   const emptyText = state.hits ? "No matching memories." : "Nothing to review. New lessons you should check, and decisions about your rules, show up here.";
   list.replaceChildren(...items, ...(hasCards ? [] : [h("div", { class: "empty" }, mark(), emptyText)]));
+}
+
+/**
+ * Waiting lessons, read by topic: lessons that say nearly the same are shown together, so one
+ * decision can cover them, and lessons close to one that was turned down go last.
+ */
+function inboxTopics() {
+  const waiting = state.notes.filter((n) => n.meta.status === "inbox");
+  const ctx = state.inbox.context || {};
+  const top = Object.fromEntries(waiting.map((n) => [n.meta.id, n.meta.id]));
+  const find = (id) => (top[id] === id ? id : (top[id] = find(top[id])));
+  for (const n of waiting) for (const x of ctx[n.meta.id]?.inbox || []) if (top[x.id]) top[find(x.id)] = find(n.meta.id);
+  const groups = new Map();
+  for (const n of waiting) groups.set(find(n.meta.id), [...(groups.get(find(n.meta.id)) || []), n]);
+  const declined = (g) => g.every((n) => ctx[n.meta.id]?.rejected);
+  return [...groups.values()].sort((a, b) => declined(a) - declined(b)).map((g) => {
+    const cards = g.map((n) => noteCard(n, null, ctx[n.meta.id]));
+    return g.length > 1 ? h("div", { class: "topic" }, h("h3", {}, `${g.length} lessons about the same thing`), cards) : cards[0];
+  });
 }
 
 /** Upkeep runs by itself once a day after a session is learned from; this runs it now. */

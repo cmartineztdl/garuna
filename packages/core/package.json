@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "eval:retrieval": "bun eval/retrieval.ts",
     "eval:extraction": "bun eval/extraction.ts",
+    "eval:judge": "bun eval/judge.ts",
     "eval:adherence": "bun eval/adherence.ts",
     "bench": "bun eval/bench.ts"
   },

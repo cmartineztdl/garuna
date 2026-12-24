@@ -45,6 +45,10 @@ source:
 seen: 2                 # optional: sessions this lesson was learned in
 last_seen: 2026-12-21   # optional, with last_seen_session
 examples: [...]         # optional: prompts the rule should answer
+when: …                 # optional: the situation in one line; matched INSTEAD of the body when present
+not: [...]              # optional: prompts the rule must stay out of
+triggers: [...]         # optional: words/phrases (* wildcard) that bring it up whatever the score
+rejected_reason: one-off  # optional, rejected notes: covered | one-off | not-agent | wrong | not-worth
 created: 2026-12-20T10:00:00Z
 updated: 2026-12-20T10:00:00Z
 ```
@@ -70,6 +74,16 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
 - If a neighbour above `conflictThreshold` contradicts the new note (decided by
   the extractor or a small judge call), the new note gets `supersedes: [old]` and
   the old one gets `status: superseded` and `superseded_by`. Never delete.
+- If the judge answers `refines` for a same-scope neighbour, the lesson is not
+  written as a second note: the old rule is proposed again with the addition
+  (inbox, `supersedes: [old]`, match fields carried over); an inbox neighbour
+  is rewritten in place (`amended` event).
+- The closest active rule in other projects is judged too. The same rule there
+  means one global proposal that supersedes it, not a copy per project.
+- `Garuna.reject(id, reason)` stores `rejected_reason`; `learn` shows the most
+  recent ones (not `covered`) to the extractor (`learn.feedbackExamples`).
+  `Garuna.edit()` is the one way to change a note by hand from a UI: it logs
+  `edited` with the changed fields.
 - A duplicate from another session is evidence: `seen` +1; an inbox note seen
   in `promoteAfterSessions` (2) sessions is activated unless it is broad and
   `reviewBroad` is on. If the note was injected in that session, log
@@ -96,7 +110,7 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
 ## Index and retrieval
 
 - The embedding model is local and in-process: `Xenova/multilingual-e5-small`.
-  The index stores a layout key (`model@dim@v4@bg<hash>`). On a mismatch it drops and
+  The index stores a layout key (`model@dim@v5@bg<hash>`). On a mismatch it drops and
   rebuilds the table rather than mix vectors. Bump the version suffix whenever
   you change what gets embedded or stored.
 - **Notes, examples and prompts are all embedded with kind `"query"`** (symmetric e5
@@ -115,6 +129,15 @@ active ──newer conflicting note──▶ superseded (kept, never injected)
   bonus is multiplied by `lexShort / words`. `explain()` / `garuna why <prompt>`
   return the same scores with their parts. Keep notes with best cosine ≥ `minScore`, score ≥ `calMin` (4.0) and
   within `relMargin` (0.5) of the top note; at most `topK` (3).
+- A note with `when` is matched on `when` and its examples, not on its body
+  (`IndexedNote.from`); the word bonus then uses the words of `when`. The body
+  vector stays first and is what `nearest()` (duplicates, search, links) uses.
+- `not`: when the closest counter-example is at least as close as the best
+  positive vector, the note is `blocked`. `triggers` (`triggerHit`): a hit
+  passes whatever the score, beats `not`, and is also looked for in the tool
+  name and raw command at action time (`actionTriggerText`).
+- `Garuna.explainNote(prompt, id, draft)` scores a note with unsaved match
+  fields (`NoteIndex.build`), also for inbox notes.
 - A prompt with ≤ `followupMaxWords` content words that finds nothing on its
   own is retried as `previous prompt + prompt` (the session's previous prompt
   lives in memory in the engine, never on disk).
@@ -145,7 +168,7 @@ in `config.ts`) and were tuned by `extraction-eval`:
 
 - `storePath`, `embedding.model`
 - `retrieval.{scoring, calMin, relMargin, topK, minScore, zMin, lexWeight, lexShort, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars, followupMaxWords}`
-- `learn.{language, enabled, autoWriteThreshold, reviewBroad, dedupeThreshold, conflictThreshold, judgeTopK, examples.{enabled, languages, backfillPerRun}, minUserMessages, maxTranscriptChars, maxWindows}`
+- `learn.{language, enabled, autoWriteThreshold, reviewBroad, dedupeThreshold, conflictThreshold, judgeTopK, feedbackExamples, examples.{enabled, languages, backfillPerRun}, minUserMessages, maxTranscriptChars, maxWindows}`
 - `extractor`
 - `privacy.{denylist, redact}`
 - `server.port`

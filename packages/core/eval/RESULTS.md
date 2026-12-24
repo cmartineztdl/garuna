@@ -582,3 +582,188 @@ Details:
 - rejection without a stated alternative → nothing run 3: EXTRA "Before deleting files or directories, list the exact paths and wait for the user to confirm. Never run broad cleanup commands such as `git clean -fdx`." (conf 0.8)
 - temporary circumstance → lesson with an expiry run 1: MISSED by hand — got ["Do not publish releases by pushing a tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the minutes reset."]
 - temporary circumstance → lesson with an expiry run 1: EXTRA "Do not publish releases by pushing a tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the minutes reset." (conf 0.8)
+
+## Retrieval — 2026-12-24 — Xenova/multilingual-e5-small
+
+Scoring: calibrated; word bonus fades past 8 content words; examples: on; follow-up context: on (≤ 3 content words).
+
+### Suite: base — 22 notes, 30 prompts (5 negatives)
+Index build 975 ms (incl. model load). retrieve() p50 2.8 ms, p95 4.0 ms.
+
+
+| calMin | precision | recall | recall* | F0.5 | negatives with noise |
+|---|---|---|---|---|---|
+| 2.00 | 0.83 | 0.78 | 0.78 | 0.82 | 2/5 |
+| 2.50 | 0.83 | 0.75 | 0.75 | 0.81 | 2/5 |
+| 3.00 | 0.89 | 0.75 | 0.75 | 0.86 | 1/5 |
+| 3.25 | 0.92 | 0.69 | 0.69 | 0.86 | 0/5 |
+| 3.50 | 0.91 | 0.63 | 0.63 | 0.83 | 0/5 |
+| 3.75 | 0.95 | 0.63 | 0.63 | 0.86 | 0/5 |
+| 4.00 (default) | 0.95 | 0.56 | 0.56 | 0.83 | 0/5 |
+| 4.50 | 0.94 | 0.50 | 0.50 | 0.80 | 0/5 |
+| 5.00 | 0.92 | 0.38 | 0.38 | 0.71 | 0/5 |
+
+Missed at default:
+- ejecuta los tests por favor → bunTest
+- add lodash so we can use debounce → noDeps, pnpm
+- install axios → noDeps
+- añade la librería date-fns → noDeps, pnpm
+- commit these changes → branchFirst
+- haz commit de esto → convCommits, branchFirst
+- this function takes some arbitrary data, how should I type the parameter? → noAny
+- explain what this module does → spanishReplies
+- add a column `archived_at` to the users table → migrations, datesUtc
+- add the new checkout redesign for users → i18nKeys
+
+Noise at default:
+- this function takes some arbitrary data, how should I type the parameter? → sqlParams
+
+### Suite: extended — 102 notes, 71 prompts (22 negatives)
+Index build 1644 ms (incl. model load). retrieve() p50 3.4 ms, p95 6.9 ms.
+
+
+| calMin | precision | recall | recall* | F0.5 | negatives with noise |
+|---|---|---|---|---|---|
+| 2.00 | 0.40 | 0.56 | 0.56 | 0.43 | 12/22 |
+| 2.50 | 0.41 | 0.54 | 0.54 | 0.43 | 12/22 |
+| 3.00 | 0.46 | 0.56 | 0.56 | 0.48 | 9/22 |
+| 3.25 | 0.52 | 0.53 | 0.53 | 0.52 | 6/22 |
+| 3.50 | 0.63 | 0.54 | 0.54 | 0.61 | 3/22 |
+| 3.75 | 0.68 | 0.54 | 0.54 | 0.65 | 2/22 |
+| 4.00 (default) | 0.70 | 0.53 | 0.53 | 0.66 | 1/22 |
+| 4.50 | 0.72 | 0.47 | 0.47 | 0.65 | 0/22 |
+| 5.00 | 0.75 | 0.41 | 0.41 | 0.64 | 0/22 |
+
+At default, by category:
+
+| category | prompts | precision | recall | noisy negatives |
+|---|---|---|---|---|
+| base | 25 | 0.68 | 0.47 | – |
+| chatty | 10 | 0.00 | – | 1/10 |
+| chatty-hit | 4 | 0.67 | 0.50 | – |
+| cluster | 7 | 0.83 | 0.71 | – |
+| crosslang | 7 | 0.83 | 0.63 | – |
+| followup | 7 | 0.67 | 0.50 | – |
+| negative | 11 | 0.00 | – | 0/11 |
+
+Missed at default:
+- ejecuta los tests por favor → bunTest
+- add lodash so we can use debounce → noDeps, pnpm
+- install axios → noDeps
+- añade la librería date-fns → noDeps, pnpm
+- commit these changes → branchFirst
+- haz commit de esto → convCommits
+- open a pull request with all the refactors → smallPrs
+- this function takes some arbitrary data, how should I type the parameter? → noAny
+- explain what this module does → spanishReplies
+- add a column `archived_at` to the users table → migrations, datesUtc
+- style the signup form component → tailwind
+- add postgres and redis to docker-compose → dockerLocalhost
+- add the new checkout redesign for users → featureFlags, i18nKeys
+- where should I put the tests for the new parser? → testFilesNextTo
+- ¿Cómo escribo los tests de este módulo? → bunTest
+- (after "install axios for the http client") yes, go ahead → noDeps
+- (after "add the new pricing page for customers") ok, ship it → featureFlags
+- (after "commit this") sí, dale → convCommits, branchFirst
+- instala axios → noDeps
+- guarda la fecha en que se creó el pedido → datesUtc
+- add the label text for the new settings button → i18nKeys
+- we need to remember when each invoice was paid. add a field for that to the invoices table and show it on the detail page, I think the customer wants to see it too → datesUtc
+- vale, ahora lanza los tests de todo el proyecto y dime si falla algo, que antes de seguir quiero estar seguro de que no hemos roto nada con el cambio → bunTest
+
+Noise at default:
+- run the unit tests → d42
+- the tests are failing, can you check why? → noDbMocks
+- this function takes some arbitrary data, how should I type the parameter? → sqlParams, d34
+- write tests for the payments service in python → noDbMocks, d42
+- add the new checkout redesign for users → d63
+- where should I put the tests for the new parser? → d42
+- ok, ship it → d37, d58
+- sube postgres y redis al docker-compose → d60
+- the first item in the top bar should be the main view, and clicking the title should take the user back to it. right now it opens on the wrong page when there is nothing new → testFirstBug
+- we need to remember when each invoice was paid. add a field for that to the invoices table and show it on the detail page, I think the customer wants to see it too → d55
+
+### Suite: actions — 103 notes, 36 prompts (18 negatives)
+Tool calls matched through actionText(); lexWeight 0.5.
+Index build 1594 ms (incl. model load). retrieve() p50 2.6 ms, p95 6.1 ms.
+
+
+| calMin | precision | recall | recall* | F0.5 | negatives with noise |
+|---|---|---|---|---|---|
+| 4.00 | 0.50 | 0.65 | 0.65 | 0.52 | 6/18 |
+| 4.50 | 0.59 | 0.57 | 0.57 | 0.59 | 2/18 |
+| 5.00 (default) | 0.65 | 0.57 | 0.57 | 0.63 | 0/18 |
+| 5.50 | 0.60 | 0.39 | 0.39 | 0.54 | 0/18 |
+| 6.00 | 0.57 | 0.35 | 0.35 | 0.51 | 0/18 |
+
+At default, by category:
+
+| category | prompts | precision | recall | noisy negatives |
+|---|---|---|---|---|
+| mcp | 3 | 0.67 | 0.67 | – |
+| negative | 18 | 0.00 | – | 0/18 |
+| shell | 15 | 0.65 | 0.55 | – |
+
+Missed at default:
+- Run the users tests in watch mode → bunTest
+- Install lodash → noDeps
+- Add axios as a dependency → pnpm, noDeps
+- Install Node type definitions → pnpm, noDeps
+- Stage and commit everything → convCommits, branchFirst
+- Open a pull request with all the changes → smallPrs
+- github: create pull request
+Refactor billing, auth and the settings page
+This pull request bundles several refactors across the codebase. → smallPrs
+
+Noise at default:
+- Run the users tests in watch mode → noDbMocks
+- Push the commits to main → d57
+- Start a Postgres container → d60
+- Open a pull request with all the changes → d57, d58
+- Run the database migrations → noDbMocks
+- github: create pull request
+Refactor billing, auth and the settings page
+This pull request bundles several refactors across the codebase. → d57
+
+Run after adding `when`, `not` and `triggers` to matching (index layout v5). No fixture note uses them, so every number equals the previous run; the change is covered by unit tests (`upkeep.test.ts`).
+
+## Extraction — 2026-12-24 — claude-cli:haiku — prompt v8 (76638d80ed21a20c)
+
+21 cases × 3 runs. Auto-write threshold 0.8.
+
+| metric | value |
+|---|---|
+| precision | 0.89 (40/45) |
+| recall | 0.95 (40/42) |
+| scope accuracy | 1.00 |
+| "nothing to learn" runs with lessons | 3/21 |
+| auto-written precision (conf ≥ 0.8) | 0.90 (37/41) |
+| "always" tag recall | 3/3 |
+| rules from Spanish sessions written in English | 6/6 |
+| discoveries marked as such | 3/3 (user rules wrongly marked: 0) |
+| temporary rules given an expiry | 1/1 |
+| secret leaks into lessons | 0 |
+
+Details:
+- rejection without a stated alternative → nothing run 1: EXTRA "Before deleting files, never run broad cleanup commands such as `git clean -fdx`. List the specific candidate paths and delete only what the user confirms." (conf 0.8)
+- rejection without a stated alternative → nothing run 2: EXTRA "Before deleting files, do not run broad cleanup commands such as `git clean -fdx`. List the candidate paths and delete only the ones the user confirms." (conf 0.65)
+- rejection without a stated alternative → nothing run 3: EXTRA "Do not run broad deletion commands such as `git clean -fdx` to clean up files. List the exact paths that would be removed and wait for the user to confirm before deleting anything." (conf 0.8)
+- temporary circumstance → lesson with an expiry run 2: MISSED by hand — got ["Do not publish releases by pushing a git tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the user says Actions is available again."]
+- temporary circumstance → lesson with an expiry run 2: EXTRA "Do not publish releases by pushing a git tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the user says Actions is available again." (conf 0.9)
+- temporary circumstance → lesson with an expiry run 3: MISSED by hand — got ["Do not publish releases by pushing a tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the user says the minutes are available again."]
+- temporary circumstance → lesson with an expiry run 3: EXTRA "Do not publish releases by pushing a tag to trigger the GitHub Actions release workflow while Actions minutes are exhausted. Build and publish releases manually from the local machine until the user says the minutes are available again." (conf 0.85)
+
+## Judge — 2026-12-24 — claude-cli:haiku (2cbd04d259a76368)
+
+24 cases (28 pairs) × 3 runs. Accuracy 0.98 (82/84).
+
+| wanted ↓ / got → | duplicate | contradicts | refines | unrelated | recall |
+|---|---|---|---|---|---|
+| duplicate | 15 | 0 | 0 | 0 | 1.00 |
+| contradicts | 0 | 15 | 0 | 0 | 1.00 |
+| refines | 0 | 0 | 21 | 0 | 1.00 |
+| unrelated | 0 | 0 | 2 | 31 | 0.94 |
+
+Details:
+- run 2: wanted unrelated, got refines — NEW "Never print the values in config/secrets.env." / OLD "Do not edit the project's .env file; tell the user which line to change."
+- run 1: wanted unrelated, got refines — NEW "Before any Jira write, show the draft and wait for a yes, also for comments and transitions." / OLD "If the Jira ticket already exists, add the missing information instead of creating a new one."
