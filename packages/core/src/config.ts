@@ -137,6 +137,12 @@ export const ConfigSchema = z.object({
       redact: z.boolean().default(true),
     })
     .prefault({}),
+  /**
+   * Prices in USD per million tokens, by model name, for providers that don't report what a
+   * call cost (the claude CLI does; the API, Ollama and OpenAI-compatible servers don't).
+   * Only used to show the cost of learning.
+   */
+  costs: z.record(z.string(), z.object({ input: z.number().min(0), output: z.number().min(0) })).default({}),
   server: z.object({ port: z.number().int().default(47821) }).prefault({}),
 });
 export type Config = z.infer<typeof ConfigSchema>;

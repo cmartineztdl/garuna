@@ -152,7 +152,7 @@ export function createHandler(g: Garuna, token: string, port: number) {
         const { notes, errors } = g.store.list();
         const byStatus = Object.fromEntries(STATUSES.map((s) => [s, notes.filter((n) => n.meta.status === s).length]));
         const scopes = [...new Set(notes.map((n) => n.meta.scope))].sort();
-        const usage = computeStats(g.store, Number(url.searchParams.get("days") ?? 30));
+        const usage = computeStats(g.store, Number(url.searchParams.get("days") ?? 30), Date.now(), g.config.costs);
         return json({ byStatus, scopes, errors, storePath: g.config.storePath, embedding: g.embedder.modelId, usage, suggestions: readSuggestions(g.store), tidy: { auto: g.config.tidy.auto, at: g.store.getState<{ at: number }>("tidy-mark")?.at ?? null } });
       }
       return err(404, "not found");

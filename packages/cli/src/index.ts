@@ -382,7 +382,7 @@ async function main(argv: string[]): Promise<void> {
 
     case "stats": {
       const g = Garuna.open({ llm: null });
-      const st = computeStats(g.store, Number(o.days ?? 30));
+      const st = computeStats(g.store, Number(o.days ?? 30), Date.now(), g.config.costs);
       if (o.json) return out(JSON.stringify(st, null, 2));
       const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "–");
       out(`Last ${st.days} days`);
@@ -393,6 +393,14 @@ async function main(argv: string[]): Promise<void> {
       if (Object.keys(st.rejectedWhy).length) out(`  turned down     ${Object.entries(st.rejectedWhy).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${v} ${k}`).join(", ")}`);
       if (st.conflicts) out(`  conflicts       ${st.conflicts} (project rules contradicting broader ones)`);
       out(`  notes           ${Object.entries(st.byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}`);
+      const k = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
+      out(`\nCost of running it`);
+      const per = (n: number) => k(Math.round(n / Math.max(1, st.sessionCount)));
+      out(`  injected        ${k(st.injectedChars)} characters, ${k(st.injectedWords)} words, ~${k(st.injectedTokens)} tokens (characters / 4) into ${st.sessionCount} sessions`);
+      if (st.sessionCount) out(`  per session     ${per(st.injectedChars)} characters, ${per(st.injectedWords)} words, ~${per(st.injectedTokens)} tokens`);
+      if (!st.llm.length) out(`  learning        no model call recorded ${st.llmSince ? "in this window" : "yet (recorded from now on)"}`);
+      for (const m of st.llm) out(`  ${m.model.padEnd(24)} ${String(m.calls).padStart(4)} calls · in ${k(m.input + m.cacheRead + m.cacheWrite)} · out ${k(m.output)} · ${m.cost === null ? "cost unknown (set `costs` in the config)" : `$${m.cost.toFixed(4)}`}`);
+      if (st.llm.length) out(`  by kind         ${st.llmByPurpose.map((p) => `${p.purpose} ${p.calls}${p.cost === null ? "" : ` ($${p.cost.toFixed(4)})`}`).join(", ")}`);
       if (st.review.length) {
         out("\nReviewed lessons by extraction prompt (whole memory)");
         for (const r of st.review) out(`  v${r.prompt.padEnd(4)} kept ${String(r.kept).padStart(3)} · rejected ${String(r.rejected).padStart(3)} (${pct(r.rejected, r.kept + r.rejected)}) · waiting ${r.waiting}`);

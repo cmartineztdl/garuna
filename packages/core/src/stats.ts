@@ -1,3 +1,4 @@
+import { countWords } from "./retrieve";
 import type { Store, StoreEvent } from "./store";
 
 /** How often one note reached an agent. Counted over the whole event log. */
@@ -102,7 +103,57 @@ export interface Stats {
   review: { prompt: string; kept: number; rejected: number; waiting: number }[];
   /** Why lessons were turned down (rejected notes with a reason). */
   rejectedWhy: Record<string, number>;
+  /** What learning and upkeep used in the window, per model. Recorded since this was added; nothing before. */
+  llm: LLMTotals[];
+  /** The same, per kind of call (extract, judge, examples…). */
+  llmByPurpose: (Omit<LLMTotals, "model"> & { purpose: string })[];
+  /** Total cost in USD of the calls whose cost is known, and how many calls have none. */
+  llmCost: number;
+  llmUnpriced: number;
+  /** When model calls started being recorded (null: no call yet). */
+  llmSince: string | null;
+  /** Learning runs in the window since then: what the cost is divided by for "per run". */
+  llmRuns: number;
+  /** Estimated tokens put into agents' contexts in the window (characters / 4). */
+  injectedTokens: number;
+  /** The same, counted and not estimated: characters and words of the blocks given. */
+  injectedChars: number;
+  injectedWords: number;
+  /** Sessions that got memory in the window, most recent first (at most 100). */
+  sessions: SessionUsage[];
+  /** How many sessions got memory in the window. */
+  sessionCount: number;
 }
+
+export interface LLMTotals {
+  model: string;
+  calls: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** USD; null when no call of this model has a known cost. */
+  cost: number | null;
+}
+
+export interface SessionUsage {
+  session: string;
+  agent: string;
+  project?: string;
+  /** Notes given (a note counts once per time it was given). */
+  notes: number;
+  /** Characters and words of everything given (counted). */
+  chars: number;
+  words: number;
+  /** Estimated tokens of everything given (characters / 4). */
+  tokens: number;
+  last: string;
+}
+
+export type Prices = Record<string, { input: number; output: number }>;
+
+/** Rough token count of text: no tokenizer runs here, and for short English or Spanish rules characters / 4 is close. */
+export const estimateTokens = (chars: number) => Math.ceil(chars / 4);
 
 /** The extraction prompt a note came from: recorded on the note, or read from the learn run that wrote it. */
 function promptOf(n: { meta: { created: string; source: { agent: string; session?: string; prompt?: unknown } } }, learned: StoreEvent[]): string {
@@ -115,7 +166,7 @@ function promptOf(n: { meta: { created: string; source: { agent: string; session
 const DAY = 86_400_000;
 
 /** Usage summary from the event log and the notes. Prompts themselves are never logged. */
-export function computeStats(store: Store, days = 30, now = Date.now()): Stats {
+export function computeStats(store: Store, days = 30, now = Date.now(), prices: Prices = {}): Stats {
   const events = store.events(now - days * DAY);
   const notes = store.list().notes;
   const body = (id: string) => notes.find((n) => n.meta.id === id)?.body.replace(/\s+/g, " ").slice(0, 100) ?? "(deleted)";
@@ -167,8 +218,71 @@ export function computeStats(store: Store, days = 30, now = Date.now()): Stats {
     review.set(prompt, row);
   }
 
+  // Model calls: tokens per model and per kind of call. Cost is the provider's own figure when
+  // it gave one, else the configured price for that model, else unknown.
+  const totals = () => ({ calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: null as number | null });
+  const byModel = new Map<string, ReturnType<typeof totals>>();
+  const byPurpose = new Map<string, ReturnType<typeof totals>>();
+  let llmCost = 0, llmUnpriced = 0;
+  for (const e of of("llm")) {
+    const n = (k: string) => (typeof e[k] === "number" ? (e[k] as number) : 0);
+    const price = prices[String(e.model)];
+    const cost = typeof e.cost === "number" ? e.cost : price ? ((n("input") + n("cacheRead") + n("cacheWrite")) * price.input + n("output") * price.output) / 1e6 : null;
+    if (cost === null) llmUnpriced++;
+    else llmCost += cost;
+    for (const [map, key] of [[byModel, String(e.model ?? "unknown")], [byPurpose, String(e.purpose ?? "other")]] as const) {
+      const t = map.get(key) ?? totals();
+      t.calls++;
+      t.input += n("input");
+      t.output += n("output");
+      t.cacheRead += n("cacheRead");
+      t.cacheWrite += n("cacheWrite");
+      if (cost !== null) t.cost = (t.cost ?? 0) + cost;
+      map.set(key, t);
+    }
+  }
+  const firstLlm = store.events().find((e) => e.type === "llm");
+
+  // What each session was given. Events from before sizes were logged are sized from the notes
+  // as they are now (each line is "- [scope] rule", inside the block's tags).
+  const sizes = new Map(notes.map((n) => [n.meta.id, n.body.replace(/\s+/g, " ").length + n.meta.scope.split(":")[0]!.length + 6]));
+  const charsOf = (e: StoreEvent) => (typeof e.chars === "number" ? e.chars : hitsOf(e).length ? 32 + hitsOf(e).reduce((a, h) => a + (sizes.get(h.id) ?? 150), 0) : 0);
+  // Per note: its words plus the "-" and "[scope]" of its line; the block's two tags count as two more.
+  const wordSizes = new Map(notes.map((n) => [n.meta.id, countWords(n.body) + 2]));
+  const wordsOf = (e: StoreEvent) => (typeof e.words === "number" ? e.words : hitsOf(e).length ? 2 + hitsOf(e).reduce((a, h) => a + (wordSizes.get(h.id) ?? 25), 0) : 0);
+  const perSession = new Map<string, SessionUsage>();
+  let injectedTokens = 0, injectedChars = 0, injectedWords = 0;
+  for (const e of all) {
+    const chars = charsOf(e), words = wordsOf(e);
+    const tokens = estimateTokens(chars);
+    injectedTokens += tokens;
+    injectedChars += chars;
+    injectedWords += words;
+    if (!tokens || typeof e.session !== "string") continue;
+    const key = `${e.agent}:${e.session}`;
+    const s = perSession.get(key) ?? { session: e.session, agent: String(e.agent), notes: 0, chars: 0, words: 0, tokens: 0, last: String(e.ts) };
+    s.notes += hitsOf(e).length;
+    s.chars += chars;
+    s.words += words;
+    s.tokens += tokens;
+    s.last = String(e.ts);
+    if (typeof e.project === "string") s.project = e.project;
+    perSession.set(key, s);
+  }
+
   return {
     days,
+    llm: [...byModel].map(([model, t]) => ({ model, ...t })).sort((a, b) => b.input + b.output - (a.input + a.output)),
+    llmByPurpose: [...byPurpose].map(([purpose, t]) => ({ purpose, ...t })).sort((a, b) => b.input + b.output - (a.input + a.output)),
+    llmCost,
+    llmUnpriced,
+    llmSince: firstLlm ? String(firstLlm.ts) : null,
+    llmRuns: firstLlm ? of("learned").filter((e) => String(e.ts) >= String(firstLlm.ts)).length : 0,
+    injectedTokens,
+    injectedChars,
+    injectedWords,
+    sessions: [...perSession.values()].sort((a, b) => (a.last < b.last ? 1 : -1)).slice(0, 100),
+    sessionCount: perSession.size,
     review: [...review.values()].sort((a, b) => a.prompt.localeCompare(b.prompt, undefined, { numeric: true })),
     rejectedWhy,
     prompts: injected.length,

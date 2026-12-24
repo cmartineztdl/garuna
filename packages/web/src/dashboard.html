@@ -132,6 +132,14 @@
   .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 4px; padding: 6px 12px; cursor: pointer; }
   .btn:hover { border-color: var(--muted); }
   .btn:disabled { opacity: .45; cursor: default; }
+  /* Something is being done: the control that started it says so until it ends. */
+  .loading::after, .spin::before { content: ""; display: inline-block; width: .8em; height: .8em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -.1em; animation: spin .7s linear infinite; }
+  .loading::after { margin-left: 8px; }
+  .spin::before { margin-right: 8px; }
+  .spin { color: var(--muted); font-size: 12px; display: block; margin-top: 6px; }
+  .opt.loading::after { margin: 4px 0 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .loading::after, .spin::before { animation-duration: 3s; } }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
   .btn.danger { color: var(--danger); }
   .card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--stone); border-radius: 4px; padding: 14px 16px; margin-bottom: 10px; }
@@ -306,6 +314,14 @@ function ago(ts) {
 }
 const VIA = { prompt: "prompt", action: "action", session: "session start" };
 
+/** Runs what a button started, with the button marked as working and switched off until it ends. */
+async function working(ev, fn) {
+  const btn = ev?.currentTarget;
+  if (btn) { btn.classList.add("loading"); btn.disabled = true; btn.setAttribute("aria-busy", "true"); }
+  try { await fn(); await refresh(); } catch (e) { showError(e); }
+  finally { if (btn?.isConnected) { btn.classList.remove("loading"); btn.disabled = false; btn.removeAttribute("aria-busy"); } }
+}
+
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { "content-type": "application/json", "x-garuna-token": TOKEN } });
   const data = await res.json();
@@ -369,7 +385,7 @@ function noteCard(n, score, ctx) {
   const body = h("div", { class: "body" }, n.body);
   const below = h("div", {});
   const actions = h("div", { class: "actions" });
-  const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
+  const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: (ev) => working(ev, fn) }, label);
   const edit = () => {
     const ta = h("textarea", { "aria-label": "Rule" }, n.body);
     // Where it applies can change too: a project rule that holds everywhere is promoted here.
@@ -473,14 +489,16 @@ function noteCard(n, score, ctx) {
   // What a waiting lesson sits next to: a rule in use that says nearly the same, or one turned down before.
   const byId = (id) => state.notes.find((x) => x.meta.id === id);
   const fold = (o) => async (ev) => {
-    const btn = ev.currentTarget, box = btn.closest(".near"); btn.disabled = true; state.busy = true;
+    const btn = ev.currentTarget, box = btn.closest(".near"); btn.disabled = true; btn.classList.add("loading"); state.busy = true;
+    const wait = h("span", { class: "spin", role: "status" }, "Writing one rule from both… this takes about 10 seconds.");
+    box.append(wait);
     try {
       const ids = [o.meta.id, n.meta.id];
       const ta = h("textarea", { "aria-label": "The one rule to keep" }, (await api("/api/combine/propose", { method: "POST", body: JSON.stringify({ ids }) })).text || o.body);
       box.append(h("div", { class: "choose hold" }, h("div", { class: "muted" }, "This one rule replaces the rule in use and this lesson. Both move to Retired, where you can undo it."), ta,
         h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: runThen(() => api("/api/combine", { method: "POST", body: JSON.stringify({ ids, text: ta.value }) })) }, "Save as the one rule"), h("button", { class: "btn", onclick: () => render(true) }, "Cancel"))));
       ta.focus();
-    } catch (e) { showError(e); btn.disabled = false; } finally { state.busy = false; }
+    } catch (e) { showError(e); btn.disabled = false; } finally { state.busy = false; wait.remove(); btn.classList.remove("loading"); }
   };
   const near = s !== "inbox" || !ctx ? null : [
     ctx.active.map((x) => byId(x.id)).filter((o) => o && !(n.meta.supersedes || []).includes(o.meta.id)).map((o) => h("div", { class: "near" },
@@ -565,7 +583,7 @@ function renderUsage(list) {
   const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "–");
   const tile = (num, lbl, title) => h("div", { class: "tile", title: title || "" }, h("div", { class: "num" }, num), h("div", { class: "lbl" }, lbl));
   const range = h("div", { class: "range" }, [7, 30, 90].map((d) => h("button", { class: "btn", "aria-pressed": String(state.days === d), onclick: () => { state.days = d; refresh(); } }, `${d} days`)));
-  const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
+  const act = (label, fn, cls = "") => h("button", { class: "btn " + cls, onclick: (ev) => working(ev, fn) }, label);
   const open = (id) => { state.tab = "active"; state.view = "list"; state.sel = id; state.open[id] = true; state.hits = null; render(); };
 
   const rows = active.map((n) => ({ n, u: us.perNote[n.meta.id] })).sort((a, b) => (b.u?.total ?? 0) - (a.u?.total ?? 0) || (a.n.meta.id < b.n.meta.id ? 1 : -1));
@@ -599,6 +617,7 @@ function renderUsage(list) {
       tile(us.duplicates, "already known"),
       tile(`${us.approved} / ${us.rejected}`, "approved / rejected"),
       tile(st.byStatus.inbox ?? 0, "waiting for review")),
+    costSection(us, tile),
     us.review.length ? [h("h2", {}, "Review by extraction prompt", h("small", {}, "whole memory; the share you turn down is what a prompt change should lower")),
       h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Prompt"), h("th", { class: "n" }, "Kept"), h("th", { class: "n" }, "Turned down"), h("th", { class: "n" }, "Share turned down"), h("th", { class: "n" }, "Waiting"))),
         h("tbody", {}, us.review.map((r) => h("tr", {}, h("td", {}, r.prompt === "–" ? "unknown" : `v${r.prompt}`), h("td", { class: "n" }, r.kept), h("td", { class: "n" }, r.rejected), h("td", { class: "n" }, pct(r.rejected, r.kept + r.rejected)), h("td", { class: "n" }, r.waiting)))))] : null,
@@ -606,6 +625,41 @@ function renderUsage(list) {
       h("div", { class: "tiles" }, Object.entries(us.rejectedWhy).sort((a, b) => b[1] - a[1]).map(([k, v]) => tile(v, state.inbox.reasons[k] || k)))] : null];
   list.replaceChildren(...kids.flat(Infinity).filter(Boolean));
 }
+
+/** What running it costs: the model calls that learning makes, and what is put into each session's context. */
+function costSection(us, tile) {
+  const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
+  const usd = (c) => (c === null ? "–" : c < 0.01 && c > 0 ? `$${c.toFixed(4)}` : `$${c.toFixed(2)}`);
+  const inOf = (m) => m.input + m.cacheRead + m.cacheWrite;
+  const sum = (f) => us.llm.reduce((a, m) => a + f(m), 0);
+  const calls = sum((m) => m.calls);
+  const row = (name, m) => h("tr", {}, h("td", {}, name), h("td", { class: "n" }, m.calls), h("td", { class: "n", title: `${m.input} new · ${m.cacheWrite} written to cache · ${m.cacheRead} read from cache` }, k(inOf(m))), h("td", { class: "n" }, k(m.output)), h("td", { class: "n" }, h("b", {}, usd(m.cost))));
+  const head = (first) => h("thead", {}, h("tr", {}, h("th", {}, first), h("th", { class: "n" }, "Calls"), h("th", { class: "n", title: "Everything the model read, cached or not" }, "Tokens in"), h("th", { class: "n" }, "Tokens out"), h("th", { class: "n" }, "Cost")));
+  const learning = us.llm.length ? [
+    h("div", { class: "tiles" },
+      tile(usd(us.llmUnpriced === calls ? null : us.llmCost), "learning cost", us.llmUnpriced ? `${us.llmUnpriced} of ${calls} calls have no known cost: set "costs" in the config for their model` : "as reported by the provider, at list prices"),
+      tile(calls, "model calls"),
+      tile(k(sum(inOf)), "tokens in"), tile(k(sum((m) => m.output)), "tokens out"),
+      tile(us.llmRuns && us.llmUnpriced < calls ? usd(us.llmCost / us.llmRuns) : "–", "per learning run", "everything spent in the period, divided by the learning runs since calls are counted")),
+    h("table", {}, head("Model"), h("tbody", {}, us.llm.map((m) => row(m.model, m)))),
+    h("table", { style: "margin-top:14px" }, head("Used for"), h("tbody", {}, us.llmByPurpose.map((p) => row(PURPOSE[p.purpose] || p.purpose, p))))]
+    : h("p", { class: "muted" }, us.llmSince ? "No model call in this period." : "Nothing recorded yet. Model calls are counted from this version on: the next session that is learned from will show here.");
+  const perSession = us.sessionCount ? Math.round(us.injectedTokens / us.sessionCount) : 0;
+  return [
+    h("h2", {}, "Cost of learning", h("small", {}, `last ${us.days} days · the calls to the model that reads your sessions and keeps memory tidy${us.llmSince ? ` · counted since ${new Date(us.llmSince).toLocaleDateString()}` : ""}`)),
+    learning,
+    h("h2", {}, "Injected into sessions", h("small", {}, `last ${us.days} days · what memory adds to your agents' context. Characters and words are counted; tokens are estimated as characters / 4`)),
+    h("div", { class: "tiles" },
+      tile(k(us.injectedChars), "characters injected"), tile(k(us.injectedWords), "words injected"), tile("~" + k(us.injectedTokens), "tokens (estimated)"),
+      tile(us.sessionCount, "sessions that got memory"),
+      tile("~" + k(perSession), "tokens per session", us.sessionCount ? `${k(Math.round(us.injectedChars / us.sessionCount))} characters · ${k(Math.round(us.injectedWords / us.sessionCount))} words per session, on average` : ""),
+      tile("~" + k(us.sessions.reduce((a, x) => Math.max(a, x.tokens), 0)), "most tokens in one session")),
+    h("p", { class: "muted" }, "These tokens are read by your agent's own model as part of each request, so their price is that model's input price. Matching runs on this machine and costs nothing."),
+    us.sessions.length ? h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Session"), h("th", {}, "Agent"), h("th", {}, "Project"), h("th", { class: "n" }, "Rules given"), h("th", { class: "n" }, "Characters"), h("th", { class: "n" }, "Words"), h("th", { class: "n", title: "Estimated: characters / 4" }, "Tokens (est.)"), h("th", { class: "n" }, "Last"))),
+      h("tbody", {}, us.sessions.slice(0, state.allSessions ? 100 : 15).map((x) => h("tr", {}, h("td", { title: x.session }, h("span", { class: "score" }, x.session.slice(0, 8))), h("td", {}, x.agent), h("td", {}, x.project || "–"), h("td", { class: "n" }, x.notes), h("td", { class: "n" }, x.chars.toLocaleString()), h("td", { class: "n" }, x.words.toLocaleString()), h("td", { class: "n" }, h("b", {}, "~" + k(x.tokens))), h("td", { class: "n" }, new Date(x.last).toLocaleString([], { dateStyle: "short", timeStyle: "short" })))))) : null,
+    us.sessions.length > 15 && !state.allSessions ? h("button", { class: "linkbtn", onclick: () => { state.allSessions = true; render(); } }, `Show ${Math.min(100, us.sessions.length) - 15} more sessions`) : null];
+}
+const PURPOSE = { extract: "Reading sessions for lessons", judge: "Comparing a lesson with existing rules", examples: "Writing example prompts", amend: "Adding to an existing rule", translate: "Translating rules", merge: "Tidy: merging rules", reword: "Tidy: rewording a rule", generalise: "Tidy: one rule for several projects", reconcile: "Writing one rule from two" };
 
 function renderActivity(list) {
   const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
@@ -627,7 +681,7 @@ function renderActivity(list) {
 /** Everything no longer in use, in one place, each with the reason and the one action that makes sense. */
 function renderRetired(list) {
   const byId = Object.fromEntries(state.notes.map((n) => [n.meta.id, n]));
-  const act = (label, fn) => h("button", { class: "btn", onclick: async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } } }, label);
+  const act = (label, fn) => h("button", { class: "btn", onclick: (ev) => working(ev, fn) }, label);
   const retired = state.notes.filter((n) => RETIRED.includes(n.meta.status));
   // Replaced rules are shown under the rule that took their place, and come back together.
   const groups = new Map();
@@ -656,7 +710,7 @@ function renderRetired(list) {
 const scopeKind = (scope) => (["global", "project", "lang", "stack"].includes(scope.split(":")[0]) ? scope.split(":")[0] : "global");
 const scopeLabel = (scope) => (scope === "global" ? "Everywhere" : scope.slice(scope.indexOf(":") + 1));
 const linksOf = (id) => state.links.filter((l) => l.a === id || l.b === id).map((l) => ({ id: l.a === id ? l.b : l.a, score: l.score })).sort((x, y) => y.score - x.score);
-const runThen = (fn) => async () => { try { await fn(); await refresh(); } catch (e) { showError(e); } };
+const runThen = (fn) => (ev) => working(ev, fn);
 
 /**
  * Two rules about the same thing, and the ways to end with one: keep either, let the model
@@ -679,9 +733,9 @@ function chooser(a, b, opts = {}) {
   box.append(
     keep(a, b, 1), keep(b, a, 2),
     h("button", { class: "opt", onclick: async (ev) => {
-      const btn = ev.currentTarget; btn.disabled = true; busy.textContent = "Writing a draft… (about 10 seconds)";
+      const btn = ev.currentTarget; btn.disabled = true; btn.classList.add("loading"); busy.className = "spin"; busy.textContent = "Writing a draft… this takes about 10 seconds.";
       state.busy = true; // the page must not redraw under a request that will fill this box
-      try { editor((await api("/api/combine/propose", { method: "POST", body: JSON.stringify({ ids }) })).text || a.body); } catch (e) { showError(e); busy.textContent = ""; btn.disabled = false; } finally { state.busy = false; }
+      try { editor((await api("/api/combine/propose", { method: "POST", body: JSON.stringify({ ids }) })).text || a.body); } catch (e) { showError(e); busy.textContent = ""; busy.className = "muted"; btn.disabled = false; btn.classList.remove("loading"); } finally { state.busy = false; }
     } }, h("b", {}, "Propose one rule mixing both"), h("small", {}, "A draft you can edit before saving. Nothing changes until you save.")),
     h("button", { class: "opt", onclick: () => editor(a.body) }, h("b", {}, "Write it myself"), h("small", {}, "Starts from rule 1.")),
     opts.leave ? h("button", { class: "opt", onclick: opts.leave }, h("b", {}, "Leave both as they are"), h("small", {}, "Don't ask about this pair again.")) : h("button", { class: "opt", onclick: () => { state.combine = null; render(true); } }, h("b", {}, "Cancel")),
@@ -990,7 +1044,7 @@ function tidyBar() {
   const when = t.at ? (Date.now() - t.at < 90000 ? "just now" : Date.now() - t.at < 86400000 ? `${Math.max(1, Math.round((Date.now() - t.at) / 3600000))} h ago` : ago(new Date(t.at).toISOString())) : "never";
   msg.textContent = state.tidyMsg || `Looks for rules that disagree, repeat each other, expired or are never used. ${t.auto ? "Runs by itself once a day after a session" : "Automatic runs are off (tidy.auto)"}; last run ${when}.`;
   const btn = h("button", { class: "btn", onclick: async () => {
-    btn.disabled = true; state.busy = true; msg.textContent = "Checking your rules… this can take a minute.";
+    btn.disabled = true; btn.classList.add("loading"); state.busy = true; msg.textContent = "Checking your rules… this can take a minute.";
     try {
       const r = await api("/api/tidy", { method: "POST" });
       const found = r.suggestions + r.proposals;

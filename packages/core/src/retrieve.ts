@@ -253,6 +253,9 @@ export async function explain(
   return (await scoreText(prompt.trim(), scopes, deps, opts, true, extra)).slice(0, limit);
 }
 
+/** Words in a block of text, as split on whitespace: an exact count, next to the estimated tokens. */
+export const countWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
 /** Optional first line of the block, telling the model what the rules are. Measured by eval/adherence.ts. */
 export const MEMORY_FRAMING = "Rules this user taught you in earlier sessions. Follow them whenever they apply to this request.";
 
@@ -295,6 +298,8 @@ export async function inject(
     ...(ctx.project ? { project: ctx.project } : {}),
     promptHash: Bun.hash(prompt).toString(16),
     hits: items.map((r) => ({ id: r.id, score: Number(r.score.toFixed(4)) })),
+    // The size of what the agent was given, so the cost of injection can be counted.
+    ...(block ? { chars: block.length, words: countWords(block) } : {}),
     ...(found.length > items.length ? { repeated: found.length - items.length } : {}),
   });
   return { block, items, usedPrev: rctx.usedPrev === true };

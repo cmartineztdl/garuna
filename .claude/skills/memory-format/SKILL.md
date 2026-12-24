@@ -170,5 +170,7 @@ in `config.ts`) and were tuned by `extraction-eval`:
 - `retrieval.{scoring, calMin, relMargin, topK, minScore, zMin, lexWeight, lexShort, smallPool, smallPoolMinScore, projectBoost, maxInjectChars, maxPromptChars, followupMaxWords}`
 - `learn.{language, enabled, autoWriteThreshold, reviewBroad, dedupeThreshold, conflictThreshold, judgeTopK, feedbackExamples, examples.{enabled, languages, backfillPerRun}, minUserMessages, maxTranscriptChars, maxWindows}`
 - `extractor`
+- `costs.<model>.{input, output}`: USD per million tokens, for providers that
+  report tokens but no cost (see `computeStats`)
 - `privacy.{denylist, redact}`
 - `server.port`

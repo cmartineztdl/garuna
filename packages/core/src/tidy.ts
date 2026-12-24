@@ -72,7 +72,7 @@ Respond with JSON only: {"text":"…"}`;
 /** The rewritten rule, "" when the task can't be done, or null when the rules disagree (merge only). */
 async function rewrite(llm: LLM, task: Proposal["kind"] | "reconcile", rules: string[], language?: string): Promise<string | null> {
   const lang = fixedLanguage(language);
-  const out = parseJsonObject(await llm.complete(REWRITE_SYSTEM.replace("{LANGUAGE}", lang ? `in ${lang}` : "in the language of the rules"), `TASK: ${task}\n${rules.map((r, i) => `RULE ${i + 1}: ${r}`).join("\n")}`)) as { text?: unknown; conflict?: unknown };
+  const out = parseJsonObject(await llm.complete(REWRITE_SYSTEM.replace("{LANGUAGE}", lang ? `in ${lang}` : "in the language of the rules"), `TASK: ${task}\n${rules.map((r, i) => `RULE ${i + 1}: ${r}`).join("\n")}`, task)) as { text?: unknown; conflict?: unknown };
   if (task === "merge" && out.conflict === true) return null;
   return typeof out.text === "string" ? out.text.trim().slice(0, 600) : "";
 }

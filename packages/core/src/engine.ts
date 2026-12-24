@@ -6,7 +6,7 @@ import { createLLM, fixedLanguage, type LLM } from "./extract";
 import { type MatchParts, NoteIndex } from "./index-db";
 import { activate, addExamples, type LearnInput, type LearnResult, learn } from "./learn";
 import { isDenied } from "./privacy";
-import { type Scored, explain, formatBlock, inject } from "./retrieve";
+import { type Scored, countWords, explain, formatBlock, inject } from "./retrieve";
 import { isExpired, REJECT_REASONS, type RejectReason, type Status } from "./note";
 import { Store, type StoredNote } from "./store";
 import { clearSuggestions, proposeCombined, type TidyResult, type Translation, tidy, translateNotes } from "./tidy";
@@ -74,6 +74,8 @@ export class Garuna {
   ) {
     this.store = new Store(config.storePath);
     this.index = new NoteIndex(this.store, embedder);
+    // What learning costs: every model call leaves its token counts (never its text) in the log.
+    if (llm) llm.onUsage = (u) => this.store.log({ type: "llm", provider: llm.name, ...u });
   }
 
   static open(opts: { config?: Config; embedder?: Embedder; llm?: LLM | null } = {}): Garuna {
@@ -182,15 +184,16 @@ export class Garuna {
     const notes = this.store.list().notes.filter((n) => n.meta.status === "active" && n.meta.tags.includes(ALWAYS_TAG) && scopes.has(n.meta.scope) && !isExpired(n.meta));
     // Logged once per session and process, so the dashboards can count always-rules too.
     const key = `${who?.agent}:${who?.session}`;
-    if (who && notes.length && !this.alwaysLogged.has(key)) {
-      this.alwaysLogged.set(key, true);
-      this.store.log({ type: "injected", via: "session", agent: who.agent, session: who.session, hits: notes.map((n) => ({ id: n.meta.id, score: 1 })) });
-    }
-    return formatBlock(
+    const block = formatBlock(
       notes.map((n) => ({ id: n.meta.id, scope: n.meta.scope, body: n.body, score: 1 })),
       this.config.retrieval.maxInjectChars,
       this.config.retrieval.framing,
     );
+    if (who && notes.length && !this.alwaysLogged.has(key)) {
+      this.alwaysLogged.set(key, true);
+      this.store.log({ type: "injected", via: "session", agent: who.agent, session: who.session, hits: notes.map((n) => ({ id: n.meta.id, score: 1 })), chars: block.length, words: countWords(block) });
+    }
+    return block;
   }
 
   async learn(input: LearnInput): Promise<LearnResult> {

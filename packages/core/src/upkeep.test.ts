@@ -232,3 +232,55 @@ describe("the inbox by topic", () => {
     expect(ctx[lone.meta.id]).toEqual({ active: [], inbox: [] });
   });
 });
+
+describe("the cost of running it", () => {
+  /** A provider that reports what each call used, as the real ones do. */
+  class Metered extends Scripted {
+    onUsage?: LLM["onUsage"];
+    override async complete(system: string, user: string, purpose?: string) {
+      const out = await super.complete(system, user);
+      this.onUsage?.({ model: purpose === "judge" ? "small-model" : "big-model", input: 1000, output: 100, cacheRead: 500, ...(purpose === "judge" ? {} : { cost: 0.002 }), purpose });
+      return out;
+    }
+  }
+
+  test("every model call is logged with its tokens, and summed per model and per kind of call", async () => {
+    const g = open(new Metered([{ text: "Use bun test.", scope: "global", confidence: 0.9 }]));
+    const root = repo();
+    await g.learn({ turns, cwd: root, agent: "a", session: "s1" });
+    // A close but different lesson is judged against the first one.
+    const g2 = Garuna.open({ config: g.config, embedder: new FakeEmbedder(), llm: new Metered([{ text: "Use bun test for the unit tests, never jest.", scope: "global", confidence: 0.9 }], ["duplicate"]) });
+    await g2.learn({ turns, cwd: root, agent: "a", session: "s2" });
+    const calls = g.store.events().filter((e) => e.type === "llm");
+    expect(calls.map((e) => e.purpose)).toEqual(["extract", "examples", "extract", "judge"]);
+    expect(JSON.stringify(calls)).not.toContain("bun test"); // numbers only, never text
+
+    const st = computeStats(g.store);
+    expect(st.llm.find((m) => m.model === "big-model")).toMatchObject({ calls: 3, input: 3000, output: 300, cacheRead: 1500, cost: 0.006 });
+    expect(st.llm.find((m) => m.model === "small-model")).toMatchObject({ calls: 1, cost: null });
+    expect(st).toMatchObject({ llmUnpriced: 1, llmSince: calls[0]!.ts });
+    expect(st.llmCost).toBeCloseTo(0.006);
+    expect(st.llmByPurpose.map((p) => p.purpose).sort()).toEqual(["examples", "extract", "judge"]);
+
+    // A model whose provider gives no cost is priced from the config: USD per million tokens.
+    const priced = computeStats(g.store, 30, Date.now(), { "small-model": { input: 1, output: 10 } });
+    expect(priced.llm.find((m) => m.model === "small-model")!.cost).toBeCloseTo((1500 * 1 + 100 * 10) / 1e6);
+    expect(priced.llmUnpriced).toBe(0);
+  });
+
+  test("what each session was given is counted in tokens, also for injections logged before sizes were", async () => {
+    const g = open(null);
+    const cwd = repo();
+    const n = g.store.create({ body: "Run the tests with bun test, never with jest.", scope: "global" });
+    const block = await g.inject({ prompt: "run the tests with bun", cwd, agent: "claude-code", session: "s1" });
+    g.store.log({ type: "injected", agent: "claude-code", session: "old", hits: [{ id: n.meta.id, score: 0.9 }] });
+    const st = computeStats(g.store);
+    const s1 = st.sessions.find((s) => s.session === "s1")!;
+    expect(s1).toMatchObject({ notes: 1, chars: block.length, words: block.split(/\s+/).length, tokens: Math.ceil(block.length / 4), agent: "claude-code" });
+    // An older event has no sizes: they are worked out from the note, and come out the same.
+    expect(st.sessions.find((s) => s.session === "old")).toMatchObject({ chars: s1.chars, words: s1.words });
+    // Sized from the note: within a few characters of the real block.
+    expect(Math.abs(st.sessions.find((s) => s.session === "old")!.tokens - s1.tokens)).toBeLessThanOrEqual(2);
+    expect(st).toMatchObject({ sessionCount: 2, injectedTokens: st.sessions.reduce((a, s) => a + s.tokens, 0), injectedChars: 2 * s1.chars, injectedWords: 2 * s1.words });
+  });
+});
